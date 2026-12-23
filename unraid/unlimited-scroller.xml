@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>unlimited-scroller</Name>
+  <Repository>ghcr.io/doxmen966/unlimited-scroller:latest</Repository>
+  <Registry>https://github.com/Doxmen966/unlimited-scroller/pkgs/container/unlimited-scroller</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Doxmen966/unlimited-scroller/issues</Support>
+  <Project>https://github.com/Doxmen966/unlimited-scroller</Project>
+  <Overview>Endloser Feed mit Kuriositäten und Rätseln statt stumpfer Videos. Alle persönlichen Daten bleiben auf dem eigenen Server.</Overview>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Doxmen966/unlimited-scroller/main/public/icon.png</Icon>
+  <Config Name="Web-Port" Target="8080" Default="8585" Mode="tcp" Description="Port, unter dem die App im Heimnetz erreichbar ist" Type="Port" Display="always" Required="true" Mask="false">8585</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/unlimited-scroller" Mode="rw" Description="Hier liegen deine Daten. Der Ordner bleibt bei Updates erhalten." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/unlimited-scroller</Config>
+</Container>
