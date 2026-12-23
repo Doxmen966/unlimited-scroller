@@ -1,4 +1,4 @@
-import { PUZZLE_KINDS, TOPICS as TOPIC_LIST } from '../public/topics.js';
+import { PUZZLE_KINDS, TOPICS as TOPIC_LIST, SOURCES } from '../public/topics.js';
 
 export const TOPICS = Object.keys(TOPIC_LIST);
 
@@ -25,6 +25,10 @@ export const disabledTopics = (db, profile) =>
 /** Abgeschaltete Rätselgruppen, etwa „logik“. */
 export const disabledPuzzles = (db, profile) =>
   JSON.parse(read(db, profile, 'disabled_puzzles') ?? '[]').filter((kind) => Object.hasOwn(PUZZLE_KINDS, kind));
+
+/** Abgeschaltete Quellen, etwa „terrax“. */
+export const disabledSources = (db, profile) =>
+  JSON.parse(read(db, profile, 'disabled_sources') ?? '[]').filter((source) => Object.hasOwn(SOURCES, source));
 
 export function enabledTopics(db, profile) {
   const disabled = disabledTopics(db, profile);

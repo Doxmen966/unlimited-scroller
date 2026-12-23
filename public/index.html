@@ -23,8 +23,17 @@
       <p>Tippe auf eine Gruppe und wähle, was du sehen willst. „Gefällt mir“ und „Weniger“ auf den Karten steuern die Mischung.</p>
       <div id="bars"></div>
       <h3>Rätsel</h3>
-      <div id="puzzles"></div>
+      <div id="puzzles" class="choices"></div>
       <p class="small">Rätsel kommen nur aus Kategorien, die eingeschaltet sind. Logik und Zahlenreihen gehören zu „Mathematik und Logik“.</p>
+      <h3>Wissenschaftsseiten</h3>
+      <p>Überschrift und Anriss aktueller Meldungen, der Artikel öffnet beim Anbieter.</p>
+      <div id="news" class="choices"></div>
+      <h3>Videos</h3>
+      <p>Etwa jede zwölfte Karte ist ein Video. Es startet erst, wenn du tippst.</p>
+      <button id="all-videos" type="button"></button>
+      <div id="clip" class="choices"></div>
+      <p class="small">Diese Kanäle öffnen in YouTube:</p>
+      <div id="youtube" class="choices"></div>
       <h3>Gemerkt</h3>
       <div id="saved"></div>
       <details>
@@ -39,14 +48,14 @@
         <option value="0">nie</option>
       </select>
       <p id="stock" class="small"></p>
-      <p class="small">Texte aus der Wikipedia stehen unter <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> und sind an Satzgrenzen gekürzt. Rätseldaten stammen von Wikidata.</p>
+      <p class="small">Texte aus der Wikipedia stehen unter <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> und sind an Satzgrenzen gekürzt. Rätseldaten stammen von Wikidata. Clips von Terra X und Planet Wissen haben eigene Creative-Commons-Lizenzen, die auf der Karte oder im Abspann stehen.</p>
       <div class="row">
         <button id="close" class="primary" type="button">Zurück zum Feed</button>
         <button id="reset" type="button">Bewertungen zurücksetzen</button>
         <button id="restart" type="button">Von vorne anfangen</button>
         <button id="reset-all" type="button">Alles zurücksetzen</button>
       </div>
-      <p class="small">„Von vorne anfangen“ mischt gesehene Karten wieder ein. Bewertungen und Gemerktes bleiben. „Alles zurücksetzen“ löscht im Profil auch diese, holt gemeldete Karten zurück, stellt den Pausenabstand auf 8 und schaltet alle Kategorien und Rätsel ein.</p>
+      <p class="small">„Von vorne anfangen“ mischt gesehene Karten wieder ein. Bewertungen und Gemerktes bleiben. „Alles zurücksetzen“ löscht im Profil auch diese, holt gemeldete Karten zurück, stellt den Pausenabstand auf 8 und schaltet alle Kategorien, Rätsel, Wissenschaftsseiten und Videos ein.</p>
     </div>
   </dialog>
   <dialog id="profiles" aria-labelledby="profiles-title">
@@ -65,6 +74,10 @@
       </details>
       <p id="profile-error" role="alert"></p>
     </div>
+  </dialog>
+  <dialog id="zoom" aria-label="Bild vergrößert">
+    <img alt="" draggable="false">
+    <button type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
   </dialog>
   <script type="module" src="/app.js"></script>
 </body>

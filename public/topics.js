@@ -168,3 +168,25 @@ export const PUZZLE_KINDS = {
   zeit: { name: 'Was war zuerst?', types: ['launch', 'launches', 'software', 'events', 'films', 'games'] },
   wissen: { name: 'Kunst, Bücher, Elemente', types: ['painting', 'author', 'element'] },
 };
+
+// Abschaltbare Quellen. „clip“ spielt die App selbst ab, „youtube“ öffnet in YouTube, „news“ sind
+// Wissenschaftsseiten, deren Bedingungen die Anzeige von Überschrift und Anriss erlauben.
+// `skip` lässt Titel aus.
+export const SOURCES = {
+  terrax: { form: 'clip', name: 'Terra X' },
+  planet: { form: 'clip', name: 'Planet Wissen' },
+  heise: { form: 'news', name: 'heise online Wissen', skip: /^(ki-update|heise-angebot|heise\+|#?tgiqf|anzeige)/i },
+  eso: { form: 'news', name: 'ESO, Europäische Südsternwarte', skip: /^(stellungnahme|die eso wünscht)/i },
+  kurzgesagt: { form: 'youtube', name: 'Dinge Erklärt – Kurzgesagt', channel: 'UCwRH985XgMYXQ6NxXDo8npw', topic: 'natur' },
+  lesch: { form: 'youtube', name: 'Terra X Lesch & Co', channel: 'UC5E9-r42JlymhLPnDv2wHuA', topic: 'natur', skip: /ganze doku/i },
+  maithink: { form: 'youtube', name: 'MAITHINK X', channel: 'UCyHDQ5C6z1NDmJ4g6SerW8g', topic: 'medizin' },
+  whatson: { form: 'youtube', name: 'Doktor Whatson', channel: 'UCesjlAoEgN_Sz_cKTvKEmmw', topic: 'natur' },
+  physik: { form: 'youtube', name: '100SekundenPhysik', channel: 'UCEJDM_70A2EiRqZ41l6bZlg', topic: 'natur' },
+  dorfuchs: { form: 'youtube', name: 'DorFuchs', channel: 'UC97dp7op_ZjSCNp3DRLGymQ', topic: 'mathe' },
+  breakinglab: { form: 'youtube', name: 'Breaking Lab', channel: 'UCE2hJ9CYR57BYhk3TjGVG6w', topic: 'tech' },
+  ct: { form: 'youtube', name: 'c’t 3003', channel: 'UC1t9VFj-O6YUDPQxaVg-NkQ', topic: 'it', skip: /c't 4004/i },
+  raumfahrt: { form: 'youtube', name: 'Senkrechtstarter', channel: 'UCxKve2IFHOPx7NR4BQw16zw', topic: 'weltraum', skip: /space news/i },
+  mrwissen: { form: 'youtube', name: 'MrWissen2go Geschichte', channel: 'UCsVWpmoRsNAWZb59b6Pt9Kg', topic: 'gesch' },
+  geschichtsfenster: { form: 'youtube', name: 'Geschichtsfenster', channel: 'UCaPghPJUFIHrClDy03FpB0A', topic: 'gesch' },
+  sommer: { form: 'youtube', name: 'Sommers Weltliteratur to go', channel: 'UCSa4RnmvfBbLgkEwqCUNGXQ', topic: 'lit' },
+};

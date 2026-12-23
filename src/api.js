@@ -1,36 +1,43 @@
-import { PUZZLE_KINDS } from '../public/topics.js';
+import { PUZZLE_KINDS, SOURCES } from '../public/topics.js';
 import { pickCards, topicWeights } from './feed.js';
-import { TOPICS, disabledPuzzles, disabledTopics, listProfiles, restEvery, saveSetting } from './profiles.js';
+import { articleTitle, articleUrl } from './sources/wikipedia.js';
+import { TOPICS, disabledPuzzles, disabledTopics, disabledSources, listProfiles, restEvery, saveSetting } from './profiles.js';
 
 const REST_CHOICES = [0, 5, 8, 15];
 const MAX_NAME = 30;
 
 export class BadRequest extends Error {}
 
-const WIKIPEDIA = 'https://de.wikipedia.org/wiki/';
-
 /** Artikel, aus dem der Hintergrund zu einer Karte stammt. */
 function contextTitle(row) {
   if (row.puzzle) return JSON.parse(row.puzzle).about ?? null;
-  if (!row.source_url?.startsWith(WIKIPEDIA)) return null;
-  return decodeURIComponent(row.source_url.slice(WIKIPEDIA.length)).replaceAll('_', ' ');
+  if (row.video) return JSON.parse(row.video).about ?? null;
+  return articleTitle(row.source_url);
 }
+
+const explanationText = (row) => JSON.parse(row.explanation ?? '[]').map(({ text }) => text).join(' ');
 
 const publicCard = (row) => ({
   id: row.id,
   topic: row.topic,
-  kind: row.kind,
+  kind: row.video ? 'video' : row.kind,
   title: row.title,
   text: row.text,
   puzzle: row.puzzle && JSON.parse(row.puzzle),
+  video: row.video && JSON.parse(row.video),
+  source: row.source,
+  published: row.published,
   image: row.image_url ? `/api/images/${row.id}` : null,
   credit: row.credit,
   licenseUrl: row.license_url,
+  // Zeichnungen, Karten und Logos würden beim Beschneiden unlesbar.
+  drawing: /\.svg/i.test(row.image_url ?? ''),
   eventDate: row.event_date,
   sourceName: row.source_name,
   sourceUrl: row.source_url,
   opinion: row.opinion,
   saved: Boolean(row.saved),
+  explanation: row.explanation ? JSON.parse(row.explanation) : [],
   hasContext: contextTitle(row) !== null,
 });
 
@@ -115,6 +122,7 @@ export function createApi(db, loadContext, onTopicsChange) {
         weights: topicWeights(db, profile),
         disabledTopics: disabledTopics(db, profile),
         disabledPuzzles: disabledPuzzles(db, profile),
+        disabledSources: disabledSources(db, profile),
         saved: db.prepare(
           `SELECT id, title, source_url AS sourceUrl FROM card_states JOIN cards ON id = card_id
            WHERE profile_id = ? AND saved = 1 AND reported = 0 ORDER BY id DESC`,
@@ -153,10 +161,10 @@ export function createApi(db, loadContext, onTopicsChange) {
       if (!title) return null;
       const stored = card.context && JSON.parse(card.context);
       const paragraphs = stored ?? await loadContext(title, {
-        shown: card.puzzle ? '' : card.text, eventDate: card.event_date ?? undefined,
+        shown: card.puzzle ? explanationText(card) : card.text, eventDate: card.event_date ?? undefined,
       });
       if (!stored) db.prepare('UPDATE cards SET context = ? WHERE id = ?').run(JSON.stringify(paragraphs), id);
-      return { title, url: WIKIPEDIA + encodeURIComponent(title.replaceAll(' ', '_')), paragraphs };
+      return { title, url: articleUrl(title), paragraphs };
     },
 
     /** Macht alle gesehenen Karten wieder verfügbar. Bewertungen und Gemerktes bleiben. */
@@ -174,7 +182,7 @@ export function createApi(db, loadContext, onTopicsChange) {
     },
 
     updateSettings(profile, body) {
-      const { restEvery: rest, disabledTopics: disabled, disabledPuzzles: puzzles } = body;
+      const { restEvery: rest, disabledTopics: disabled, disabledPuzzles: puzzles, disabledSources: sources } = body;
       if (rest !== undefined && !REST_CHOICES.includes(rest)) throw new BadRequest('Unbekannter Pausenabstand');
       if (disabled !== undefined) {
         if (!Array.isArray(disabled) || !disabled.every((topic) => TOPICS.includes(topic))) {
@@ -182,15 +190,16 @@ export function createApi(db, loadContext, onTopicsChange) {
         }
         if (TOPICS.every((topic) => disabled.includes(topic))) throw new BadRequest('Eine Kategorie muss an bleiben');
       }
-      if (puzzles !== undefined && !(Array.isArray(puzzles) && puzzles.every((kind) => Object.hasOwn(PUZZLE_KINDS, kind)))) {
-        throw new BadRequest('Unbekannte Rätselart');
-      }
+      const areKeysOf = (list, known) => Array.isArray(list) && list.every((key) => Object.hasOwn(known, key));
+      if (puzzles !== undefined && !areKeysOf(puzzles, PUZZLE_KINDS)) throw new BadRequest('Unbekannte Rätselart');
+      if (sources !== undefined && !areKeysOf(sources, SOURCES)) throw new BadRequest('Unbekannte Quelle');
       if (rest !== undefined) saveSetting(db, profile, 'rest_every', rest);
       if (puzzles !== undefined) saveSetting(db, profile, 'disabled_puzzles', puzzles);
       if (disabled !== undefined) {
         saveSetting(db, profile, 'disabled_topics', disabled);
-        onTopicsChange();
       }
+      if (sources !== undefined) saveSetting(db, profile, 'disabled_sources', sources);
+      if (disabled !== undefined || sources !== undefined) onTopicsChange();
       return { ok: true };
     },
 
