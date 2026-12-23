@@ -1,5 +1,10 @@
 import { openDatabase } from './database.js';
+import { createHttp } from './http.js';
+import { createImages } from './images.js';
+import { createRefill } from './refill.js';
 import { createApp } from './server.js';
+import { createWikidata } from './sources/wikidata.js';
+import { createWikipedia } from './sources/wikipedia.js';
 
 const dataDir = process.env.DATA_DIR ?? './data';
 const port = Number(process.env.PORT ?? 8080);
@@ -14,11 +19,24 @@ try {
   process.exit(1);
 }
 
-const server = createApp({ db, version });
+// Wikimedia bittet Programme um eine Kontaktangabe. Sie ist freiwillig, weil sie
+// bei jeder Anfrage mitgeschickt wird.
+const contact = process.env.CONTACT?.trim();
+const http = createHttp({
+  userAgent: `unlimited-scroller/${version} (${contact || 'private self-hosted feed reader'})`,
+});
+const images = createImages({ db, dataDir, fetchBytes: http.bytes });
+const refill = createRefill({
+  db, wikipedia: createWikipedia(http), wikidata: createWikidata(http), afterRun: images.maintain,
+});
+
+const server = createApp({ db, version, getImage: images.getImage });
+const stopRefill = refill.start();
 server.listen(port, () => console.log(`Unlimited Scroller ${version} läuft auf Port ${port}`));
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
+    stopRefill();
     server.close(() => {
       db.close();
       process.exit(0);

@@ -1,17 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { openDatabase } from '../src/database.js';
 import { createApp } from '../src/server.js';
-
-function tempDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'scroller-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+import { tempDir } from './helpers.js';
 
 async function start(t) {
   const db = openDatabase(tempDir(t));
@@ -59,6 +51,8 @@ test('Unbekannte Pfade und Methoden werden abgelehnt', async (t) => {
   const { url } = await start(t);
   assert.equal((await fetch(`${url}/src/index.js`)).status, 404);
   assert.equal((await fetch(url, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(`${url}/api/cards/1`)).status, 405);
+  assert.equal((await fetch(`${url}/api/images/1`)).status, 404);
 });
 
 test('Health meldet einen Fehler, wenn die Datenbank fehlt', async (t) => {

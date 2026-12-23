@@ -1,18 +1,410 @@
-const show = (id, text) => {
-  document.getElementById(id).textContent = text;
+const TOPICS = {
+  natur: 'Naturwissenschaften',
+  tech: 'Technologie',
+  it: 'IT',
+  geo: 'Geographie',
+  gesch: 'Geschichte',
+};
+const AHEAD = 4;
+const RETRY_MS = 15_000;
+const HEART = 'M12 20.5C5 15.5 2.5 12 2.5 8.4A4.9 4.9 0 0 1 12 6.6a4.9 4.9 0 0 1 9.5 1.8c0 3.6-2.5 7.1-9.5 12.1z';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const feed = $('#feed');
+const dialog = $('#taste');
+
+const escape = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const number = (value, puzzle) => {
+  const text = puzzle?.year ? String(value) : value.toLocaleString('de-DE');
+  return puzzle?.unit ? `${text} ${puzzle.unit}` : text;
 };
 
-try {
-  const response = await fetch('/api/status');
-  if (!response.ok) throw new Error(`Status ${response.status}`);
-  const status = await response.json();
-  show('version', status.version);
-  show('created', new Date(status.dataCreatedAt).toLocaleString('de-DE', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }));
-  show('state', 'Die App läuft.');
-} catch (error) {
-  console.error(error);
-  show('state', 'Der Server antwortet nicht richtig. Details stehen im Container-Log.');
+async function api(path, body) {
+  const response = await fetch(path, body && {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`${path}: Status ${response.status}`);
+  return response.json();
 }
+
+const report = (error) => console.error(error);
+
+/* ---------- Karten zeichnen ---------- */
+
+const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const link = (url, text) =>
+  `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(text)}</a>`;
+
+function topicLine(card) {
+  const prefix = card.kind === 'fact' ? '' : 'Rätsel, ';
+  if (!card.eventDate) return prefix + TOPICS[card.topic];
+  const [year, month, day] = card.eventDate.split('-').map(Number);
+  const now = new Date();
+  if (now.getMonth() + 1 === month && now.getDate() === day) {
+    return `${prefix}Heute vor ${now.getFullYear() - year} Jahren`;
+  }
+  const date = new Date(2000, month - 1, day).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  return `${prefix}${TOPICS[card.topic]}, ${date} ${year}`;
+}
+
+function puzzleHtml({ kind, puzzle }) {
+  if (kind === 'quiz') {
+    return `<div class="options">${puzzle.options.map((option, index) =>
+      `<button type="button" data-option="${index}">${escape(option)}</button>`).join('')}</div>`;
+  }
+  if (kind === 'guess') {
+    return `<div class="value">${escape(number(puzzle.start, puzzle))}</div>
+      <input type="range" aria-label="Deine Schätzung" min="${puzzle.min}" max="${puzzle.max}" step="${puzzle.step}" value="${puzzle.start}">
+      <button type="button" class="solid" data-guess>Auflösen</button>`;
+  }
+  return `<div class="value">0</div><div class="bits">${[128, 64, 32, 16, 8, 4, 2, 1].map((bit) =>
+    `<button type="button" data-bit="${bit}" aria-pressed="false"><b>0</b>${bit}</button>`).join('')}</div>`;
+}
+
+function cardHtml(card) {
+  const picture = card.image
+    ? `<div class="picture"><img src="${card.image}" alt="" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
+    : '';
+  const source = card.sourceUrl ? `<p class="source">Quelle: ${link(card.sourceUrl, card.sourceName)}</p>` : '';
+  const text = `<p class="text">${escape(card.text)}</p>${source}`;
+  const credit = card.credit && card.image
+    ? `<p class="source credit">Bild: ${card.licenseUrl ? link(card.licenseUrl, card.credit) : escape(card.credit)}</p>`
+    : '';
+  const body = card.kind === 'fact'
+    ? text
+    : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}</div>`;
+  return `${picture}<div class="content">
+    <p class="topic">${escape(topicLine(card))}</p>
+    <h2${card.title.length > 75 ? ' class="long"' : ''}>${escape(card.title)}</h2>
+    ${body}${credit}
+    <div class="actions">
+      <button type="button" data-action="like" aria-pressed="${card.opinion === 'like'}">${icon(HEART)}Gefällt mir</button>
+      <button type="button" data-action="save" aria-pressed="${card.saved}">${icon('M6 3h12v18l-6-4.5L6 21z')}Merken</button>
+      <button type="button" data-action="less" aria-pressed="${card.opinion === 'less'}">${icon('M5 12h14')}Weniger</button>
+      <button type="button" data-action="report" aria-label="Fehler melden" title="Fehler melden">${icon('M12 9v5M12 17v.01M12 3l9.5 17h-19z')}</button>
+    </div>
+  </div>`;
+}
+
+const REST_HTML = `<div class="content"><h2>Kurz aufschauen?</h2><p class="text stats"></p>
+  <p class="text">Streck dich, schau aus dem Fenster, hol dir was zu trinken. Oder wisch einfach weiter.</p>
+  <button type="button" class="solid" data-next>Weiter</button></div>`;
+const EMPTY_HTML = `<div class="content"><h2>Nachschub ist unterwegs</h2>
+  <p class="text">Der Server holt gerade neue Karten. Sie erscheinen hier von selbst.</p></div>`;
+const OFFLINE_HTML = `<div class="content"><h2>Keine Verbindung zum Server</h2>
+  <p class="text">Prüfe, ob du im Heimnetz oder über Tailscale verbunden bist. Die App versucht es von selbst weiter.</p></div>`;
+
+function createElement(item) {
+  const element = document.createElement('section');
+  const { card } = item;
+  if (card) {
+    element.className = `card ${card.kind === 'fact' ? card.topic : 'puzzle'}${card.image ? '' : ' no-picture'}`;
+    element.innerHTML = cardHtml(card);
+    const image = $('.picture img', element);
+    image?.addEventListener('load', () => {
+      const ratio = image.naturalWidth / image.naturalHeight;
+      image.parentElement.classList.toggle('whole', ratio < 0.6 || ratio > 2.4);
+    });
+    image?.addEventListener('error', () => {
+      image.parentElement.remove();
+      $('.credit', element)?.remove();
+      element.classList.add('no-picture');
+    });
+  } else {
+    element.className = 'card notice no-picture';
+    element.innerHTML = { rest: REST_HTML, empty: EMPTY_HTML, offline: OFFLINE_HTML }[item.notice];
+  }
+  item.element = element;
+  return element;
+}
+
+/* ---------- Nachschub ---------- */
+
+const items = [];
+const started = Date.now();
+let current = 0;
+let restEvery = 8;
+let generation = 0;
+let loading = false;
+let retryTimer;
+
+function append(item) {
+  items.push(item);
+  feed.append(createElement(item));
+}
+
+function removeLast() {
+  items.pop().element.remove();
+}
+
+const isWaiting = (item) => item?.notice === 'empty' || item?.notice === 'offline';
+
+function restIsDue() {
+  if (!restEvery) return false;
+  const lastRest = items.findLastIndex((item) => item.notice === 'rest');
+  return items.slice(lastRest + 1).filter((item) => item.card).length >= restEvery;
+}
+
+async function fill() {
+  if (loading || items.length > current + AHEAD) return;
+  loading = true;
+  clearTimeout(retryTimer);
+  const startedWith = generation;
+  let notice;
+  try {
+    const cards = items.filter((item) => item.card);
+    const query = new URLSearchParams({
+      count: AHEAD + 1,
+      position: cards.length,
+      last: cards.at(-1)?.card.topic ?? '',
+      exclude: cards.filter((item) => !item.seen).map((item) => item.card.id).join(','),
+    });
+    const result = await api(`/api/feed?${query}`);
+    if (startedWith === generation) {
+      if (result.cards.length && isWaiting(items.at(-1))) removeLast();
+      for (const card of result.cards) {
+        if (restIsDue()) append({ notice: 'rest' });
+        append({ card });
+      }
+      if (!result.cards.length) notice = 'empty';
+    }
+  } catch (error) {
+    report(error);
+    notice = 'offline';
+  } finally {
+    loading = false;
+  }
+  if (startedWith !== generation) return fill();
+  if (notice) {
+    if (isWaiting(items.at(-1))) removeLast();
+    append({ notice });
+    retryTimer = setTimeout(fill, RETRY_MS);
+  }
+  current = Math.min(current, items.length - 1);
+  markSeen();
+}
+
+// Nach einer Bewertung die noch nicht gesehenen Karten neu auswählen.
+function reroll() {
+  generation++;
+  while (items.length > current + 1) removeLast();
+  fill();
+}
+
+function markSeen() {
+  const item = items[current];
+  if (!item?.card || item.seen) return;
+  item.seen = true;
+  api(`/api/cards/${item.card.id}`, { seen: true }).catch((error) => {
+    item.seen = false;
+    report(error);
+  });
+}
+
+/* ---------- Bedienung ---------- */
+
+function scrollToItem(index) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  items[index]?.element.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+}
+
+function onScroll() {
+  const middle = feed.scrollTop + feed.clientHeight / 2;
+  const index = items.findLastIndex((item) => item.element.offsetTop <= middle);
+  if (index < 0 || index === current) return;
+  current = index;
+  markSeen();
+  fill();
+  const stats = $('.stats', items[current].element);
+  if (stats && !stats.textContent) {
+    const minutes = Math.max(1, Math.round((Date.now() - started) / 60_000));
+    const count = items.slice(0, current).filter((item) => item.card).length;
+    stats.textContent = `Du hast ${count} Karten in ${minutes === 1 ? 'etwa einer Minute' : `${minutes} Minuten`} gesehen.`;
+  }
+}
+
+function showState({ element, card }) {
+  const pressed = { like: card.opinion === 'like', less: card.opinion === 'less', save: card.saved };
+  for (const [action, value] of Object.entries(pressed)) {
+    $(`[data-action=${action}]`, element).setAttribute('aria-pressed', value);
+  }
+}
+
+async function change(item, changes) {
+  const { card } = item;
+  const before = { opinion: card.opinion, saved: card.saved };
+  Object.assign(card, changes);
+  showState(item);
+  try {
+    await api(`/api/cards/${card.id}`, changes);
+    if ('opinion' in changes) reroll();
+  } catch (error) {
+    Object.assign(card, before);
+    showState(item);
+    report(error);
+  }
+}
+
+async function reportCard(item, reported) {
+  await api(`/api/cards/${item.card.id}`, { reported });
+  let hint = item.element.querySelector('.reported');
+  if (!hint) {
+    hint = document.createElement('div');
+    hint.className = 'content reported';
+    hint.innerHTML = `<h2>Karte ausgeblendet</h2><p class="text">Sie kommt nicht wieder. Danke fürs Aufpassen!</p>
+      <button type="button" class="solid" data-undo>Rückgängig</button>`;
+    item.element.append(hint);
+  }
+  for (const child of item.element.children) child.hidden = (child === hint) !== reported;
+  item.element.classList.toggle('no-picture', reported || !$('.picture', item.element));
+}
+
+function solve(element, verdict) {
+  $('.verdict', element).textContent = verdict;
+  $('.solution', element).hidden = false;
+  element.classList.add('solved');
+}
+
+function chooseOption(element, puzzle, chosen) {
+  const correct = Number(chosen.dataset.option) === puzzle.answer;
+  for (const button of element.querySelectorAll('[data-option]')) {
+    button.disabled = true;
+    if (Number(button.dataset.option) === puzzle.answer) button.classList.add('right');
+    else if (button === chosen) button.classList.add('wrong');
+    else button.hidden = true;
+  }
+  solve(element, correct ? 'Richtig!' : 'Leider falsch.');
+}
+
+function submitGuess(element, puzzle, button) {
+  const input = $('input', element);
+  const difference = Math.abs(Number(input.value) - puzzle.answer);
+  input.disabled = true;
+  button.remove();
+  const close = difference <= (puzzle.max - puzzle.min) * 0.03;
+  const distance = puzzle.year ? `${difference} ${difference === 1 ? 'Jahr' : 'Jahre'}` : number(difference, puzzle);
+  solve(element, difference === 0 ? 'Genau getroffen!' : `Du liegst ${distance} daneben.${close ? ' Stark geschätzt!' : ''}`);
+}
+
+function toggleBit(element, puzzle, button) {
+  const on = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', on);
+  $('b', button).textContent = on ? 1 : 0;
+  const sum = [...element.querySelectorAll('[data-bit][aria-pressed=true]')]
+    .reduce((total, bit) => total + Number(bit.dataset.bit), 0);
+  $('.value', element).textContent = sum;
+  if (sum !== puzzle.answer) return;
+  for (const bit of element.querySelectorAll('[data-bit]')) bit.disabled = true;
+  solve(element, 'Geschafft!');
+}
+
+const itemOf = (target) => {
+  const element = target.closest('.card');
+  return element && items.find((item) => item.element === element);
+};
+
+let lastTap = { time: 0, picture: null };
+
+function onPictureTap(picture, item) {
+  const now = Date.now();
+  if (picture !== lastTap.picture || now - lastTap.time > 350) {
+    lastTap = { time: now, picture };
+    return;
+  }
+  lastTap = { time: 0, picture: null };
+  const heart = $('.heart', picture);
+  heart.classList.remove('pop');
+  heart.getBoundingClientRect(); // Startet die Animation neu.
+  heart.classList.add('pop');
+  if (item.card.opinion !== 'like') change(item, { opinion: 'like' });
+}
+
+feed.addEventListener('scroll', onScroll, { passive: true });
+feed.addEventListener('click', ({ target }) => {
+  const item = itemOf(target);
+  if (!item) return;
+  const picture = target.closest('.picture');
+  if (picture) return onPictureTap(picture, item);
+  const button = target.closest('button');
+  if (!button) return;
+
+  const { card, element } = item;
+  const { action, option, bit } = button.dataset;
+  if ('next' in button.dataset) scrollToItem(current + 1);
+  else if ('undo' in button.dataset) reportCard(item, false).catch(report);
+  else if ('guess' in button.dataset) submitGuess(element, card.puzzle, button);
+  else if (option) chooseOption(element, card.puzzle, button);
+  else if (bit) toggleBit(element, card.puzzle, button);
+  else if (action === 'save') change(item, { saved: !card.saved });
+  else if (action === 'report') reportCard(item, true).catch(report);
+  else if (action) change(item, { opinion: card.opinion === action ? null : action });
+});
+feed.addEventListener('input', ({ target }) => {
+  if (target.type !== 'range') return;
+  const { card, element } = itemOf(target);
+  $('.value', element).textContent = number(Number(target.value), card.puzzle);
+});
+addEventListener('keydown', (event) => {
+  if (dialog.open || event.target.matches('input, select')) return;
+  const step = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  scrollToItem(current + step);
+});
+
+/* ---------- Dein Geschmack ---------- */
+
+async function showTaste() {
+  const { weights, saved, unseen, restEvery: rest } = await api('/api/taste');
+  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
+  const max = Math.max(...Object.values(weights));
+  $('#bars').innerHTML = Object.entries(TOPICS).map(([topic, name]) =>
+    `<div class="bar"><span>${name}</span><span><i class="${topic}" role="img" aria-label="${Math.round(weights[topic] / total * 100)} Prozent"></i></span></div>`).join('');
+  for (const [topic, weight] of Object.entries(weights)) {
+    $(`#bars .${topic}`).style.width = `${weight / max * 100}%`;
+  }
+  $('#saved').innerHTML = saved.length
+    ? `<ul>${saved.map(({ title, sourceUrl }) => `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`
+    : '<p>Noch nichts gemerkt.</p>';
+  $('#rest').value = rest;
+  $('#stock').textContent = `Ungesehene Karten auf Vorrat: ${unseen.toLocaleString('de-DE')}`;
+  if (!dialog.open) dialog.showModal();
+}
+
+$('#open').addEventListener('click', () => showTaste().catch(report));
+$('#close').addEventListener('click', () => dialog.close());
+dialog.addEventListener('click', ({ target }) => {
+  if (target === dialog) dialog.close();
+});
+$('#rest').addEventListener('change', async ({ target }) => {
+  try {
+    await api('/api/settings', { restEvery: Number(target.value) });
+    restEvery = Number(target.value);
+    reroll();
+  } catch (error) {
+    report(error);
+  }
+});
+$('#reset').addEventListener('click', async () => {
+  try {
+    await api('/api/taste/reset', {});
+    for (const item of items) {
+      if (!item.card) continue;
+      item.card.opinion = null;
+      showState(item);
+    }
+    reroll();
+    await showTaste();
+  } catch (error) {
+    report(error);
+  }
+});
+
+try {
+  restEvery = (await api('/api/taste')).restEvery;
+} catch (error) {
+  report(error);
+}
+fill();

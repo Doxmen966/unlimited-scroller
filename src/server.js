@@ -1,33 +1,71 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { BadRequest, createApi } from './api.js';
 
-const publicFile = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url));
+const MAX_BODY = 10_000;
+const types = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  png: 'image/png',
+  woff2: 'font/woff2',
+  webmanifest: 'application/manifest+json',
+};
 
 const assets = new Map([
-  ['/', { type: 'text/html; charset=utf-8', body: publicFile('index.html') }],
-  ['/app.js', { type: 'text/javascript; charset=utf-8', body: publicFile('app.js') }],
-  ['/style.css', { type: 'text/css; charset=utf-8', body: publicFile('style.css') }],
-  ['/icon.png', { type: 'image/png', body: publicFile('icon.png') }],
-]);
+  'index.html', 'app.js', 'style.css', 'manifest.webmanifest',
+  'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+  'fonts/figtree.woff2', 'fonts/young-serif.woff2',
+].map((name) => [name === 'index.html' ? '/' : `/${name}`, {
+  type: types[name.split('.').at(-1)],
+  body: readFileSync(new URL(`../public/${name}`, import.meta.url)),
+}]));
 
-export function createApp({ db, version }) {
+async function readJson(request) {
+  // Verlangt JSON, damit fremde Webseiten nicht per Formular hierher schreiben.
+  if (!request.headers['content-type']?.startsWith('application/json')) {
+    throw new BadRequest('JSON erwartet');
+  }
+  let text = '';
+  request.setEncoding('utf8');
+  for await (const chunk of request) {
+    text += chunk;
+    if (text.length > MAX_BODY) throw new BadRequest('Anfrage zu groß');
+  }
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new BadRequest('Ungültiges JSON');
+  }
+  if (body === null || typeof body !== 'object') throw new BadRequest('Objekt erwartet');
+  return body;
+}
+
+export function createApp({ db, version, getImage = async () => null }) {
   const createdAt = db.prepare("SELECT value FROM meta WHERE key = 'created_at'");
+  const api = createApi(db);
 
-  const api = new Map([
-    ['/api/health', () => {
+  const routes = [
+    ['GET', /^\/api\/health$/, () => {
       createdAt.get();
       return { status: 'ok' };
     }],
-    ['/api/status', () => ({ version, dataCreatedAt: createdAt.get().value })],
-  ]);
+    ['GET', /^\/api\/status$/, () => ({ version, dataCreatedAt: createdAt.get().value })],
+    ['GET', /^\/api\/feed$/, ({ query }) => api.feed(query)],
+    ['GET', /^\/api\/taste$/, () => api.taste()],
+    ['POST', /^\/api\/taste\/reset$/, () => api.resetTaste()],
+    ['POST', /^\/api\/settings$/, ({ body }) => api.updateSettings(body)],
+    ['POST', /^\/api\/cards\/(\d+)$/, ({ body, params }) => api.updateCard(Number(params[0]), body)],
+  ];
 
-  return createServer((request, response) => {
-    const send = (status, type, body) => {
+  return createServer(async (request, response) => {
+    const send = (status, type, body, cache = 'no-cache') => {
       response.writeHead(status, {
         'Content-Type': type,
         'Content-Length': Buffer.byteLength(body),
-        'Cache-Control': 'no-cache',
-        'Content-Security-Policy': "default-src 'self'",
+        'Cache-Control': cache,
+        'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
         'X-Content-Type-Options': 'nosniff',
       });
       response.end(request.method === 'HEAD' ? undefined : body);
@@ -35,20 +73,35 @@ export function createApp({ db, version }) {
     const sendJson = (status, value) =>
       send(status, 'application/json; charset=utf-8', JSON.stringify(value));
 
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
-      response.setHeader('Allow', 'GET, HEAD');
-      return sendJson(405, { error: 'Methode nicht erlaubt' });
-    }
-
-    const path = request.url.split('?', 1)[0];
-    const asset = assets.get(path);
-    if (asset) return send(200, asset.type, asset.body);
-
-    const handler = api.get(path);
-    if (!handler) return sendJson(404, { error: 'Nicht gefunden' });
+    const method = request.method === 'HEAD' ? 'GET' : request.method;
+    const [path, search = ''] = request.url.split(/\?(.*)/s, 2);
     try {
-      return sendJson(200, handler());
+      const asset = assets.get(path);
+      if (asset && method === 'GET') return send(200, asset.type, asset.body);
+
+      const image = path.match(/^\/api\/images\/(\d+)$/);
+      if (image && method === 'GET') {
+        const found = await getImage(Number(image[1]));
+        if (!found) return sendJson(404, { error: 'Bild nicht verfügbar' });
+        return send(200, found.type, found.bytes, 'private, max-age=31536000, immutable');
+      }
+
+      const matching = routes.filter(([, pattern]) => pattern.test(path));
+      if (!matching.length && !asset && !image) return sendJson(404, { error: 'Nicht gefunden' });
+      const route = matching.find(([allowed]) => allowed === method);
+      if (!route) {
+        response.setHeader('Allow', matching.length ? matching.map(([allowed]) => allowed).join(', ') : 'GET, HEAD');
+        return sendJson(405, { error: 'Methode nicht erlaubt' });
+      }
+      const [, pattern, handler] = route;
+      const result = handler({
+        params: path.match(pattern).slice(1),
+        query: new URLSearchParams(search),
+        body: method === 'POST' ? await readJson(request) : undefined,
+      });
+      return result ? sendJson(200, result) : sendJson(404, { error: 'Nicht gefunden' });
     } catch (error) {
+      if (error instanceof BadRequest) return sendJson(400, { error: error.message });
       console.error(`Fehler bei ${path}:`, error);
       return sendJson(500, { error: 'Interner Fehler' });
     }

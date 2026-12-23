@@ -12,6 +12,42 @@ const migrations = [
    ) STRICT;
    INSERT INTO meta (key, value)
    VALUES ('created_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));`,
+
+  `CREATE TABLE cards (
+     id INTEGER PRIMARY KEY,
+     -- Eindeutig je Quelle, z. B. "dewiki:12345". Verhindert doppelte Karten.
+     source_key TEXT NOT NULL UNIQUE,
+     topic TEXT NOT NULL CHECK (topic IN ('natur', 'tech', 'it', 'geo', 'gesch')),
+     kind TEXT NOT NULL CHECK (kind IN ('fact', 'quiz', 'guess', 'bits')),
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     puzzle TEXT,
+     image_url TEXT,
+     credit TEXT,
+     license_url TEXT,
+     event_date TEXT,
+     source_name TEXT,
+     source_url TEXT,
+     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+     seen_at TEXT,
+     opinion TEXT CHECK (opinion IN ('like', 'less')),
+     saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1)),
+     reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
+     -- Nur Rechenrätsel kommen ohne Quelle aus, jeder Fakt braucht eine.
+     CHECK (kind = 'bits' OR (source_name IS NOT NULL AND source_url IS NOT NULL))
+   ) STRICT;
+   CREATE INDEX cards_unseen ON cards (topic, kind) WHERE seen_at IS NULL AND reported = 0;
+
+   -- Vorgemerkte Artikel, aus denen nach und nach Karten werden.
+   CREATE TABLE candidates (
+     key TEXT PRIMARY KEY,
+     title TEXT NOT NULL,
+     topic TEXT,
+     teaser TEXT,
+     event_date TEXT,
+     used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
+   ) STRICT;
+   CREATE INDEX candidates_open ON candidates (topic) WHERE used = 0;`,
 ];
 
 export function openDatabase(dataDir) {
