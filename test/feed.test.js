@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { pickCards, topicWeights } from '../src/feed.js';
+import { createApp } from '../src/server.js';
+import { addCard, seededRandom, tempDatabase } from './helpers.js';
+
+const TOPICS = ['natur', 'tech', 'it', 'geo', 'gesch'];
+
+async function start(t, db) {
+  const server = createApp({ db, version: 'test' }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return {
+    get: async (path) => (await fetch(url + path)).json(),
+    post: (path, body) => fetch(url + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }),
+    url,
+  };
+}
+
+test('Gesehene und gemeldete Karten kommen nicht wieder', async (t) => {
+  const db = tempDatabase(t);
+  const [seen, reported, open] = [addCard(db), addCard(db), addCard(db)];
+  const app = await start(t, db);
+  await app.post(`/api/cards/${seen}`, { seen: true });
+  await app.post(`/api/cards/${reported}`, { reported: true });
+  const { cards } = await app.get('/api/feed?count=10');
+  assert.deepEqual(cards.map(({ id }) => id), [open]);
+  assert.deepEqual((await app.get(`/api/feed?exclude=${open}`)).cards, []);
+});
+
+test('Jede vierte Karte ist ein Rätsel, auch über mehrere Abrufe', (t) => {
+  const db = tempDatabase(t);
+  for (const topic of TOPICS) {
+    for (let i = 0; i < 10; i++) {
+      addCard(db, { topic });
+      addCard(db, { topic, kind: 'quiz' });
+    }
+  }
+  const random = seededRandom();
+  const first = pickCards(db, { count: 5, random });
+  const second = pickCards(db, { count: 7, position: 5, exclude: first.map(({ id }) => id), random });
+  const kinds = [...first, ...second].map(({ kind }) => kind === 'fact');
+  assert.deepEqual(kinds, [true, true, true, false, true, true, true, false, true, true, true, false]);
+});
+
+test('Likes bringen mehr aus einem Thema, ohne die anderen zu verdrängen', (t) => {
+  const db = tempDatabase(t);
+  for (const topic of TOPICS) for (let i = 0; i < 300; i++) addCard(db, { topic });
+  db.exec(`UPDATE cards SET opinion = 'like' WHERE id IN (SELECT id FROM cards WHERE topic = 'geo' LIMIT 10);
+           UPDATE cards SET opinion = 'less' WHERE id IN (SELECT id FROM cards WHERE topic = 'it' LIMIT 10);`);
+  assert.deepEqual(topicWeights(db), { natur: 3, tech: 3, it: 0.5, geo: 23, gesch: 3 });
+  const counts = Object.groupBy(pickCards(db, { count: 300, random: seededRandom() }), ({ topic }) => topic);
+  for (const topic of TOPICS) assert.ok(counts[topic]?.length > 0, topic);
+  for (const topic of ['natur', 'tech', 'it', 'gesch']) assert.ok(counts.geo.length > counts[topic].length);
+});
+
+test('Bewertung, Merken und Pausenabstand werden gespeichert', async (t) => {
+  const db = tempDatabase(t);
+  const id = addCard(db);
+  const app = await start(t, db);
+  await app.post(`/api/cards/${id}`, { opinion: 'like', saved: true });
+  await app.post('/api/settings', { restEvery: 15 });
+  let taste = await app.get('/api/taste');
+  assert.equal(taste.weights.natur, 5);
+  assert.equal(taste.saved[0].id, id);
+  assert.equal(taste.restEvery, 15);
+
+  await app.post('/api/taste/reset', {});
+  taste = await app.get('/api/taste');
+  assert.equal(taste.weights.natur, 3);
+  assert.equal(taste.saved.length, 1);
+});
+
+test('Ungültige Eingaben und fremde Formulare werden abgelehnt', async (t) => {
+  const db = tempDatabase(t);
+  const id = addCard(db);
+  const app = await start(t, db);
+  assert.equal((await app.post(`/api/cards/${id}`, { opinion: 'super' })).status, 400);
+  assert.equal((await app.post('/api/settings', { restEvery: 3 })).status, 400);
+  assert.equal((await app.post('/api/cards/999', { seen: true })).status, 404);
+  assert.equal((await fetch(`${app.url}/api/feed?count=viel`)).status, 400);
+  const form = await fetch(`${app.url}/api/cards/${id}`, { method: 'POST', body: '{"reported":true}' });
+  assert.equal(form.status, 400);
+});

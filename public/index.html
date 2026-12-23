@@ -2,25 +2,42 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#15171c">
   <title>Unlimited Scroller</title>
-  <link rel="icon" href="/icon.png">
-  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main>
-    <img src="/icon.png" alt="" width="72" height="72">
-    <h1>Unlimited Scroller</h1>
-    <p id="state" role="status">Verbinde …</p>
-    <dl>
-      <dt>Version</dt>
-      <dd id="version">–</dd>
-      <dt>Daten angelegt</dt>
-      <dd id="created">–</dd>
-    </dl>
-    <p class="note">Der Feed folgt mit einem der nächsten Updates.</p>
-  </main>
+  <header>
+    <b>Unlimited Scroller</b>
+    <button id="open" type="button">Dein Geschmack</button>
+  </header>
+  <main id="feed" tabindex="0" aria-label="Feed"></main>
+  <dialog id="taste" aria-labelledby="taste-title">
+    <div>
+      <h2 id="taste-title">Dein Geschmack</h2>
+      <p>„Gefällt mir“ bringt mehr Karten aus einem Thema, „Weniger“ bremst es. Ganz verschwindet keins.</p>
+      <div id="bars"></div>
+      <h3>Gemerkt</h3>
+      <div id="saved"></div>
+      <h3><label for="rest">Pausenkarte nach</label></h3>
+      <select id="rest">
+        <option value="5">5 Karten</option>
+        <option value="8">8 Karten</option>
+        <option value="15">15 Karten</option>
+        <option value="0">nie</option>
+      </select>
+      <p id="stock" class="small"></p>
+      <p class="small">Texte aus der Wikipedia stehen unter <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> und sind an Satzgrenzen gekürzt. Rätseldaten stammen von Wikidata.</p>
+      <div class="row">
+        <button id="close" class="primary" type="button">Zurück zum Feed</button>
+        <button id="reset" type="button">Bewertungen zurücksetzen</button>
+      </div>
+    </div>
+  </dialog>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createHttp } from '../src/http.js';
+import { createImages } from '../src/images.js';
+import { createRefill } from '../src/refill.js';
+import { htmlToText, sentences, shorten } from '../src/sources/text.js';
+import { topicOfCategories } from '../src/sources/topics.js';
+import { PUZZLE_TYPES, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
+import { parseAwardList, parseTeasers } from '../src/sources/wikipedia.js';
+import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
+
+test('Hochgestellte Zahlen bleiben erhalten, Unübersetzbares wird verworfen', () => {
+  assert.equal(htmlToText('<p>Etwa 10<sup>6</sup> Kerne <sup>235</sup>U und CO<sub>2</sub></p>'), 'Etwa 10⁶ Kerne ²³⁵U und CO₂');
+  assert.equal(htmlToText('<p>x<sup>abc</sup></p>'), null);
+  assert.equal(htmlToText('<p><span class="mwe-math-element">E=mc2</span></p>'), null);
+  assert.equal(htmlToText('Flug&shy;zeug &amp; mehr<sup class="reference">[1]</sup>'), 'Flugzeug & mehr');
+});
+
+test('Gekürzt wird nur am Satzende', () => {
+  const text = 'Die Schlacht (490 v. Chr.) war am 12. September. Sie dauerte z. B. Stunden. Ein dritter Satz.';
+  assert.deepEqual(sentences(text), [
+    'Die Schlacht (490 v. Chr.) war am 12. September.', 'Sie dauerte z. B. Stunden.', 'Ein dritter Satz.',
+  ]);
+  assert.equal(shorten(text, 80), 'Die Schlacht (490 v. Chr.) war am 12. September. Sie dauerte z. B. Stunden.');
+  assert.equal(shorten(text, 20), null);
+});
+
+const link = (title) => `<a rel="mw:WikiLink" href="https://de.wikipedia.org/wiki/X" title="${title}">${title}</a>`;
+
+test('Aus den Listen ausgezeichneter Artikel fallen Sport und Autos heraus', () => {
+  const html = `<h3>Geographie</h3><p><b>Gewässer:</b> ${link('Elbe')} <b>${link('Almsee')}</b></p>
+    <h3>Sport</h3><p><b>Fußball:</b> ${link('Abseits')}</p>
+    <h3>Technik</h3><p><b>Kraftfahrzeuge:</b> ${link('VW Käfer')} <b>Raumfahrt:</b> ${link('Apollo 11')}</p>`;
+  assert.deepEqual(parseAwardList(html), [
+    { title: 'Elbe', topic: 'geo' }, { title: 'Almsee', topic: 'geo' }, { title: 'Apollo 11', topic: 'tech' },
+  ]);
+});
+
+test('„Schon gewusst?“ liefert nur Sätze mit eindeutigem Artikel', () => {
+  const box = (text) => `<span style="font-weight:bold;">1. Mai 2012</span><br/><p>${text}</p></div>`;
+  const html = box(`Der ${link('Sverdrup-Kanal')} ist meist vereist.`) + box(`${link('A')} und ${link('B')} sind zwei.`);
+  assert.deepEqual(parseTeasers(html), [{ title: 'Sverdrup-Kanal', teaser: 'Der Sverdrup-Kanal ist meist vereist.' }]);
+});
+
+test('Kategorien ergeben ein Thema oder nichts', () => {
+  assert.equal(topicOfCategories(['Kratersee', 'See in Mexiko', 'Geographie (Michoacán)']), 'geo');
+  assert.equal(topicOfCategories(['Erfinder', 'Rennfahrer (Vereinigte Staaten)']), null);
+  assert.equal(topicOfCategories(['Fiktiver Frosch', 'Frosch in der Kultur']), null);
+  assert.equal(topicOfCategories(['Mann', 'Geboren 1901']), null);
+});
+
+const facts = {
+  states: Array.from({ length: 12 }, (_, i) => ({
+    id: `Q${i + 1000}`, title: `Land ${i}`, capital: `Stadt ${i}`, population: 1e6 * 2 ** i, area: 2000 * 2 ** i,
+  })),
+  mountains: [{ id: 'Q1', title: 'Berg (Alpen)', height: 3000.4 }],
+  elements: Array.from({ length: 8 }, (_, i) => ({ id: `Q${i}`, title: `Element ${i}`, symbol: `E${i}`, number: i + 1 })),
+  launches: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Sonde ${i}`, year: 1960 + 6 * i })),
+  events: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Ereignis ${i} (${1000 + 90 * i})`, year: 1000 + 90 * i })),
+  software: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `System ${i}`, year: 1960 + 6 * i })),
+};
+
+test('Rätsel haben genau eine richtige und auswählbare Lösung', () => {
+  const random = seededRandom(7);
+  for (const type of PUZZLE_TYPES) {
+    const puzzles = Array.from({ length: 30 }, () => makePuzzle(type, facts, random)).filter(Boolean);
+    assert.ok(puzzles.length > 0, type);
+    for (const { kind, title, puzzle } of puzzles) {
+      if (kind === 'quiz') {
+        assert.equal(new Set(puzzle.options).size, 4);
+        assert.ok(puzzle.answer >= 0 && puzzle.answer < 4);
+        assert.doesNotMatch(puzzle.options.join(), /\(\d+\)/);
+      } else if (kind === 'guess') {
+        assert.ok(puzzle.answer >= puzzle.min && puzzle.answer <= puzzle.max, title);
+      } else {
+        assert.ok(puzzle.answer > 0 && puzzle.answer < 256);
+      }
+    }
+  }
+  const largest = makePuzzle('population', facts, random);
+  const values = largest.puzzle.options.map((name) => Number(name.split(' ')[1]));
+  assert.equal(values[largest.puzzle.answer], Math.max(...values));
+  const earliest = makePuzzle('launchOrder', facts, random);
+  const order = earliest.puzzle.options.map((name) => Number(name.split(' ')[1]));
+  assert.equal(order[earliest.puzzle.answer], Math.min(...order));
+});
+
+test('Widersprüchliche Angaben aus Wikidata werden nicht verwendet', () => {
+  const rows = [{ id: 'Q1', year: 1950 }, { id: 'Q1', year: 1951 }, { id: 'Q2', year: 1960 }, { id: 'Q2', year: 1960 }];
+  assert.deepEqual(unambiguous(rows).map(({ id }) => id), ['Q2']);
+});
+
+const article = (title, categories) => [title, {
+  pageId: title.length, title, text: `${title} ist ein Artikel.`, categories,
+  sourceName: 'Wikipedia', sourceUrl: 'https://de.wikipedia.org/',
+}];
+
+test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt', async (t) => {
+  const errors = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  const db = tempDatabase(t);
+  const refill = createRefill({
+    db,
+    random: seededRandom(),
+    now: () => new Date(2026, 11, 23, 12),
+    wikipedia: {
+      awardedArticles: async () => { throw new Error('nicht erreichbar'); },
+      teasers: async (year, month) => (year === 2026 && month === 12
+        ? [{ title: 'Kratersee', teaser: 'Der Kratersee ist alt.' }, { title: 'Popstar', teaser: 'Singt.' }] : []),
+      onThisDay: async (month, day) => [{ date: `1947-${month}-${day}`, teaser: 'Etwas geschieht.', title: 'Transistor' }],
+      articles: async () => new Map([
+        article('Kratersee', ['See in Mexiko']), article('Popstar', ['Sänger']), article('Transistor', ['Halbleiter']),
+      ]),
+    },
+    wikidata: { facts: async () => facts, notableCount: 0 },
+  });
+  await refill.run();
+  const cards = db.prepare("SELECT * FROM cards WHERE kind = 'fact' ORDER BY topic, event_date").all();
+  assert.deepEqual(cards.map(({ title, topic, event_date: date }) => [title, topic, date]), [
+    ['Der Kratersee ist alt.', 'geo', null],
+    ['Etwas geschieht.', 'gesch', '1947-12-23'],
+    ['Etwas geschieht.', 'gesch', '1947-12-24'],
+  ]);
+  assert.match(errors.mock.calls[0].arguments[0], /Artikellisten.*nicht erreichbar/);
+  const total = () => db.prepare('SELECT COUNT(*) AS count FROM cards').get().count;
+  const before = total();
+  assert.ok(before > 60);
+  await refill.run();
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact'").get().count, 3);
+});
+
+test('Nach „zu viele Anfragen“ wird gewartet und wiederholt', async () => {
+  let calls = 0;
+  const http = createHttp({
+    userAgent: 'test/1', pauseMs: 0, backoffMs: 1,
+    fetch: async (_, { headers }) => {
+      assert.equal(headers['User-Agent'], 'test/1');
+      return ++calls === 1 ? new Response('', { status: 429 }) : Response.json({ ok: true });
+    },
+  });
+  const alive = setInterval(() => {}, 100);
+  try {
+    assert.deepEqual(await http.json('https://example.org/'), { ok: true });
+  } finally {
+    clearInterval(alive);
+  }
+  assert.equal(calls, 2);
+});
+
+test('Bilder werden einmal geladen und danach aus dem Speicher geliefert', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const db = tempDatabase(t);
+  const good = addCard(db, { image: 'https://example.org/gut.jpg' });
+  const bad = addCard(db, { image: 'https://example.org/seite.html' });
+  let calls = 0;
+  const { getImage, maintain } = createImages({
+    db, dataDir: tempDir(t), pauseMs: 0,
+    fetchBytes: async (url) => {
+      calls++;
+      return url.endsWith('.jpg') ? Buffer.from([0xff, 0xd8, 0xff]) : Buffer.from('<html>');
+    },
+  });
+  const [first, second] = await Promise.all([getImage(good), getImage(good)]);
+  assert.equal(first.type, 'image/jpeg');
+  assert.deepEqual(second.bytes, first.bytes);
+  await getImage(good);
+  assert.equal(calls, 1);
+  assert.equal(await getImage(bad), null);
+  assert.equal(await getImage(9999), null);
+
+  db.prepare("UPDATE cards SET seen_at = '2020-01-01T00:00:00Z'").run();
+  await maintain();
+  await getImage(good);
+  assert.equal(calls, 3, 'altes Bild wurde gelöscht und bei Bedarf neu geladen');
+});

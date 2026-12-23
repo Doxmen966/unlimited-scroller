@@ -2,7 +2,11 @@
 
 Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ruhige Alternative zu Instagram.
 
-**Stand:** Grundgerüst. Die App startet, speichert Daten dauerhaft und lässt sich über Unraid aktualisieren. Der Feed selbst folgt.
+- Eine Karte pro Bildschirm, jede mit Link zum Original
+- Jede vierte Karte ist ein Rätsel: Quiz, Schätzfrage oder Bit-Rätsel
+- „Gefällt mir“ und „Weniger“ steuern die Themen, etwa jede fünfte Karte kommt trotzdem von woanders
+- Nach acht Karten schlägt die App eine Pause vor, der Abstand ist einstellbar
+- Themen: Naturwissenschaften, Technologie, IT, Geographie und Geschichte
 
 ## Auf Unraid installieren
 
@@ -18,6 +22,23 @@ Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ru
 4. Die App läuft unter `http://<IP-des-Unraid>:8585`.
 
 Die App hat noch keine Anmeldung. Bitte nur im Heimnetz verwenden und den Port nicht im Router freigeben.
+
+## Auf dem Handy installieren
+
+Die App braucht dafür eine HTTPS-Adresse, zum Beispiel über `tailscale serve`. In Brave oder Chrome auf Android die Adresse öffnen, dann **Menü ⋮ → Zum Startbildschirm hinzufügen → Installieren**. Danach startet sie im Vollbild.
+
+## Woher die Karten kommen
+
+| Quelle | Wofür |
+| ------ | ----- |
+| „Schon gewusst?“ der deutschen Wikipedia | Kuriositäten, ab 2008 und laufend neu |
+| Exzellente und lesenswerte Artikel, dazu weltweit viel beachtete Themen | Faktenkarten |
+| Ausgewählte Jahrestage der Wikipedia | „Heute vor … Jahren“ |
+| Wikidata | Quiz und Schätzfragen |
+
+Keine KI schreibt oder ändert Texte. Die App kürzt nur an Satzgrenzen und lässt Klammern mit Lautschrift weg. Nennt Wikidata zu einer Frage widersprüchliche Werte, entsteht kein Rätsel daraus. Falsche Karten blendet das Warndreieck dauerhaft aus.
+
+Der Server prüft alle 15 Minuten den Vorrat und lädt nach. Beim ersten Start dauert es einige Minuten, bis alle Themen gefüllt sind. Likes, Gemerktes und Gesehenes bleiben in der Datenbank auf dem eigenen Server. Nach außen gehen nur Abrufe bei Wikipedia, Wikidata und Wikimedia Commons.
 
 ## Aktualisieren
 
@@ -37,8 +58,9 @@ npm test
 | Variable   | Standard im Image | Bedeutung            |
 | ---------- | ----------------- | -------------------- |
 | `PORT`     | `8080`            | Port im Container    |
-| `DATA_DIR` | `/data`           | Ordner der Datenbank |
+| `DATA_DIR` | `/data`           | Ordner für Datenbank und Bilder |
+| `CONTACT`  | leer              | Freiwillige Kontaktangabe (E-Mail oder Webseite), die bei Abrufen an Wikimedia mitgeschickt wird |
 
 ## Lizenz
 
-[MIT](LICENSE)
+[MIT](LICENSE). Die Schriften in `public/fonts` stehen unter der SIL Open Font License. Texte und Bilder der Karten haben eigene Lizenzen, die auf jeder Karte stehen.
