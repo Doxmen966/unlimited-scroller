@@ -240,23 +240,23 @@ test('Videos kommen nur ab und zu, im Wechsel der Quellen, und sind abschaltbar'
   for (let i = 0; i < 40; i++) {
     addCard(db);
     addCard(db, { kind: 'quiz' });
-    addCard(db, { video: { source: 'terrax', files: [], about: 'Vulkan' } });
-    if (i < 10) addCard(db, { video: { source: ['planet', 'kurzgesagt'][i % 2], youtube: 'x' } });
+    addCard(db, { source: 'terrax', video: { files: [], about: 'Vulkan' } });
+    if (i < 10) addCard(db, { source: ['planet', 'kurzgesagt'][i % 2], video: { youtube: 'x' } });
   }
-  const sources = pickCards(db, 1, { count: 48, random: seededRandom() }).map(({ video }) => video && JSON.parse(video).source);
+  const sources = pickCards(db, 1, { count: 48, random: seededRandom() }).map(({ source }) => source);
   assert.deepEqual(sources.flatMap((source, index) => (source ? [index] : [])), [5, 17, 29, 41]);
   assert.equal(new Set(sources.filter(Boolean).slice(0, 3)).size, 3);
 
   const app = await start(t, db);
   const [video] = (await app.get('/api/feed?count=1&position=5')).cards;
   assert.equal(video.kind, 'video');
-  assert.equal(video.hasContext, video.video.source === 'terrax');
-  await app.post('/api/settings', { disabledVideos: ['terrax', 'planet'] });
-  assert.deepEqual((await app.get('/api/taste')).disabledVideos, ['terrax', 'planet']);
-  assert.equal((await app.get('/api/feed?count=1&position=5')).cards[0].video.source, 'kurzgesagt');
-  await app.post('/api/settings', { disabledVideos: ['terrax', 'planet', 'kurzgesagt'] });
+  assert.equal(video.hasContext, video.source === 'terrax');
+  await app.post('/api/settings', { disabledSources: ['terrax', 'planet'] });
+  assert.deepEqual((await app.get('/api/taste')).disabledSources, ['terrax', 'planet']);
+  assert.equal((await app.get('/api/feed?count=1&position=5')).cards[0].source, 'kurzgesagt');
+  await app.post('/api/settings', { disabledSources: ['terrax', 'planet', 'kurzgesagt'] });
   assert.equal((await app.get('/api/feed?count=1&position=5')).cards[0].kind, 'fact');
-  assert.equal((await app.post('/api/settings', { disabledVideos: ['toString'] })).status, 400);
+  assert.equal((await app.post('/api/settings', { disabledSources: ['toString'] })).status, 400);
   const { headers } = await fetch(app.url);
   assert.match(headers.get('content-security-policy'), /media-src https:\/\/upload\.wikimedia\.org /);
   assert.equal(headers.get('referrer-policy'), 'no-referrer');

@@ -1,5 +1,5 @@
-import { PUZZLE_KINDS, VIDEO_SOURCES } from '../public/topics.js';
-import { TOPICS, disabledPuzzles, disabledVideos, enabledTopics } from './profiles.js';
+import { PUZZLE_KINDS, SOURCES } from '../public/topics.js';
+import { TOPICS, disabledPuzzles, disabledSources, enabledTopics } from './profiles.js';
 
 // Jede vierte Karte ist ein Rätsel, etwa jede fünfte ignoriert die Likes.
 const PUZZLE_EVERY = 4;
@@ -18,9 +18,9 @@ export const PUZZLE_TYPE_SQL = `substr(replace(source_key, 'wikidata:', ''), 1,
   instr(replace(source_key, 'wikidata:', ''), ':') - 1)`;
 
 /** YouTube zählt als eine Art, sonst gingen die Videos zum direkten Abspielen unter. */
-const videoType = (source) => (VIDEO_SOURCES[source]?.channel ? 'youtube' : source);
+const videoType = (source) => (SOURCES[source].form === 'youtube' ? 'youtube' : source);
 
-const formOf = ({ kind, source }) => (source ? 'video' : kind === 'fact' ? 'fact' : 'puzzle');
+const formOf = ({ kind, video }) => (video ? 'video' : kind === 'fact' ? 'fact' : 'puzzle');
 
 function formAt(position) {
   if (position % VIDEO_EVERY === VIDEO_AT) return 'video';
@@ -67,14 +67,14 @@ export function pickCards(db, profile, { count, position = 0, exclude = [], last
   const taken = new Set(exclude);
   const enabled = enabledTopics(db, profile);
   const hiddenTypes = new Set(disabledPuzzles(db, profile).flatMap((kind) => PUZZLE_KINDS[kind].types));
-  const hiddenVideos = disabledVideos(db, profile);
+  const hiddenSources = disabledSources(db, profile);
   const available = db.prepare(
-    `SELECT id, topic, kind, source_key, json_extract(video, '$.source') AS source FROM cards
+    `SELECT id, topic, kind, source_key, source, video IS NOT NULL AS video FROM cards
      LEFT JOIN card_states ON card_id = id AND profile_id = ?
      WHERE seen_at IS NULL AND COALESCE(reported, 0) = 0`,
   ).all(profile).filter((card) => enabled.includes(card.topic)
     && (card.kind === 'fact' || !hiddenTypes.has(puzzleType(card.source_key)))
-    && !hiddenVideos.includes(card.source));
+    && !hiddenSources.includes(card.source));
   // Zuletzt gezeigte Arten, die schon geladenen Karten eingeschlossen.
   const recentPuzzles = [
     ...db.prepare(
@@ -85,10 +85,10 @@ export function pickCards(db, profile, { count, position = 0, exclude = [], last
   ].map((card) => puzzleType(card.source_key));
   const recentVideos = [
     ...db.prepare(
-      `SELECT json_extract(video, '$.source') AS source FROM card_states JOIN cards ON cards.id = card_id
+      `SELECT source FROM card_states JOIN cards ON cards.id = card_id
        WHERE profile_id = ? AND video IS NOT NULL AND seen_at IS NOT NULL ORDER BY seen_at DESC LIMIT ?`,
     ).all(profile, VIDEO_TYPE_GAP).reverse(),
-    ...available.filter(({ id, source }) => source && taken.has(id)),
+    ...available.filter(({ id, video }) => video && taken.has(id)),
   ].map(({ source }) => videoType(source));
   const load = db.prepare(
     `SELECT cards.*, opinion, saved FROM cards

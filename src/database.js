@@ -137,8 +137,10 @@ const migrations = [
    ALTER TABLE cards ADD COLUMN explanation TEXT;
    DELETE FROM meta WHERE key = 'facts_at_states';`,
 
-  // Videokarten sind Fakten mit Angaben zum Abspielen.
-  `ALTER TABLE cards ADD COLUMN video TEXT;`,
+  // Videos und Meldungen sind Fakten aus einer abschaltbaren Quelle, Videos mit Angaben zum Abspielen.
+  `ALTER TABLE cards ADD COLUMN source TEXT;
+   ALTER TABLE cards ADD COLUMN video TEXT;
+   ALTER TABLE cards ADD COLUMN published TEXT;`,
 ];
 
 export function openDatabase(dataDir, version = migrations.length) {

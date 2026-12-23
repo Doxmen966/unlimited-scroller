@@ -1,4 +1,4 @@
-import { PUZZLE_KINDS, TOPICS, VIDEO_SOURCES } from './topics.js';
+import { PUZZLE_KINDS, TOPICS, SOURCES } from './topics.js';
 import { createZoom } from './zoom.js';
 
 const AHEAD = 4;
@@ -49,6 +49,9 @@ function dateHtml({ eventDate }) {
   const date = new Date(2000, month - 1, day).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
   return `<p class="date"><b>${date} ${year}</b><span>${when}</span></p>`;
 }
+
+const publishedHtml = ({ published, video }) => (published
+  ? `<p class="published">${video ? 'Video' : 'Meldung'} vom ${new Date(`${published}T12:00`).toLocaleDateString('de-DE', { dateStyle: 'long' })}</p>` : '');
 
 const topicHtml = (card) => `<p class="topic">
   <span class="badge ${card.topic}">${icon(TOPICS[card.topic].icon)}${TOPICS[card.topic].name}</span>
@@ -105,8 +108,10 @@ function cardHtml(card) {
     <p class="source">${link(url, `Wikipedia, „${title}“, CC BY-SA 4.0, gekürzt`)}</p>`).join('');
   const { video } = card;
   const youtube = video?.youtube ? youtubeLink(video, 'class="solid"', 'In YouTube ansehen') : '';
+  const article = SOURCES[card.source]?.form === 'news'
+    ? `<a class="solid" href="${escape(card.sourceUrl)}" target="_blank" rel="noopener noreferrer">Ganzen Artikel lesen</a>` : '';
   const textSource = video?.textUrl ? `<p class="source">Text: ${link(video.textUrl, video.textSource)}</p>` : '';
-  const text = `<p class="text">${escape(card.text)}</p>${youtube}${textSource}${explanation}${context}${source}`;
+  const text = `<p class="text">${escape(card.text)}</p>${youtube}${article}${textSource}${explanation}${context}${source}`;
   const credit = card.credit && (card.image || video)
     ? `<p class="source credit">${video ? 'Video' : 'Bild'}: ${card.licenseUrl ? link(card.licenseUrl, card.credit) : escape(card.credit)}</p>`
     : '';
@@ -114,7 +119,7 @@ function cardHtml(card) {
     ? text
     : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}${credit}</div>`;
   return `${picture}<div class="content">
-    ${topicHtml(card)}${dateHtml(card)}
+    ${topicHtml(card)}${dateHtml(card)}${publishedHtml(card)}
     <h2${card.title.length > 75 ? ' class="long"' : ''}>${escape(card.title)}</h2>
     ${body}${card.puzzle ? '' : credit}
     <div class="actions">
@@ -491,7 +496,7 @@ function groupHtml([group, topics], enabled, weights, open) {
 }
 
 async function showTaste() {
-  const { weights, disabledTopics, disabledPuzzles, disabledVideos, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
+  const { weights, disabledTopics, disabledPuzzles, disabledSources, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
   const enabled = Object.keys(TOPICS).filter((topic) => !disabledTopics.includes(topic));
   const max = Math.max(...enabled.map((topic) => weights[topic]));
   const open = [...document.querySelectorAll('#bars [open]')].map((details) => details.dataset.group);
@@ -503,11 +508,12 @@ async function showTaste() {
   const choices = (name, all, disabled) => all.map(([key, entry]) =>
     `<label><input type="checkbox" data-${name}="${key}"${disabled.includes(key) ? '' : ' checked'}>${entry.name}</label>`).join('');
   $('#puzzles').innerHTML = choices('puzzle', Object.entries(PUZZLE_KINDS), disabledPuzzles);
-  const videos = Object.entries(VIDEO_SOURCES);
-  $('#videos').innerHTML = choices('video', videos.filter(([, { channel }]) => !channel), disabledVideos);
-  $('#channels').innerHTML = choices('video', videos.filter(([, { channel }]) => channel), disabledVideos);
-  $('#all-videos').dataset.on = disabledVideos.length > 0;
-  $('#all-videos').textContent = disabledVideos.length ? 'Alle einschalten' : 'Alle ausschalten';
+  for (const form of ['news', 'clip', 'youtube']) {
+    $(`#${form}`).innerHTML = choices('source', Object.entries(SOURCES).filter(([, source]) => source.form === form), disabledSources);
+  }
+  const videosOff = disabledSources.some((source) => SOURCES[source].form !== 'news');
+  $('#all-videos').dataset.on = videosOff;
+  $('#all-videos').textContent = videosOff ? 'Alle einschalten' : 'Alle ausschalten';
   const list = (cards) => `<ul>${cards.map(({ title, sourceUrl }) =>
     `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`;
   $('#saved').innerHTML = saved.length ? list(saved) : '<p>Noch nichts gemerkt.</p>';
@@ -552,24 +558,24 @@ $('#puzzles').addEventListener('change', async ({ target }) => {
     report(error);
   }
 });
-async function saveVideos() {
+async function saveSources() {
   try {
-    await api('/api/settings', { disabledVideos: unchecked('video') });
+    await api('/api/settings', { disabledSources: unchecked('source') });
     reroll();
   } catch (error) {
     report(error);
   }
   await showTaste().catch(report);
 }
-for (const id of ['#videos', '#channels']) {
+for (const id of ['#news', '#clip', '#youtube']) {
   $(id).addEventListener('change', async ({ target }) => {
-    await saveVideos();
-    $(`[data-video=${target.dataset.video}]`).focus();
+    await saveSources();
+    $(`[data-source=${target.dataset.source}]`).focus();
   });
 }
 $('#all-videos').addEventListener('click', ({ target }) => {
-  for (const box of document.querySelectorAll('[data-video]')) box.checked = target.dataset.on === 'true';
-  saveVideos();
+  for (const box of document.querySelectorAll('#clip input, #youtube input')) box.checked = target.dataset.on === 'true';
+  saveSources();
 });
 $('#rest').addEventListener('change', async ({ target }) => {
   try {

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PUZZLE_KINDS, TOPICS, VIDEO_SOURCES } from '../public/topics.js';
+import { PUZZLE_KINDS, TOPICS, SOURCES } from '../public/topics.js';
 import { puzzleType } from '../src/feed.js';
 import { createHttp } from '../src/http.js';
 import { createImages } from '../src/images.js';
 import { createRefill } from '../src/refill.js';
 import { htmlToText, sentences, shorten } from '../src/sources/text.js';
 import { CATEGORIES, topicOfCategories } from '../src/sources/topics.js';
+import { createNews, headlineTopic, parseHeise } from '../src/sources/news.js';
 import { createVideos, parseChannel, parseClip, parsePlanetClip, parsePlanetList } from '../src/sources/videos.js';
 import { PUZZLE_TYPES, createWikidata, earliestYear, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
 import { articleTitle, articleUrl, createWikipedia, parseAwardList, parseTeasers, pickContext, withoutPhonetics } from '../src/sources/wikipedia.js';
@@ -190,10 +191,10 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
       },
       lists: [{ id: 'gut', topic: 'geo', load: async () => ['Kratersee'] }],
     },
-    videos: [
+    sources: [
       { id: 'planet', load: async () => { throw new Error('Video fehlt'); } },
       { id: 'terrax', load: async () => [{
-        sourceKey: 'commons:X', topic: 'geo', title: 'Clip', text: 'Text', sourceName: 'Q', sourceUrl: 'https://example.org/', video: { source: 'terrax' },
+        sourceKey: 'commons:X', topic: 'geo', title: 'Clip', text: 'Text', sourceName: 'Q', sourceUrl: 'https://example.org/', video: { seconds: 5 },
       }] },
     ],
   });
@@ -208,8 +209,8 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
   assert.match(messages, /Rätseldaten.*zu langsam/);
   assert.match(messages, /Artikellisten.*nicht erreichbar/);
   assert.match(messages, /Themenlisten.*Liste fehlt/);
-  assert.match(messages, /Videos.*Video fehlt/);
-  assert.equal(db.prepare('SELECT video FROM cards WHERE video IS NOT NULL').get().video, '{"source":"terrax"}');
+  assert.match(messages, /Videos und Meldungen.*Video fehlt/);
+  assert.equal(db.prepare('SELECT video FROM cards WHERE source = ?').get('terrax').video, '{"seconds":5}');
   const puzzleTypes = new Set(db.prepare("SELECT source_key AS key FROM cards WHERE kind <> 'fact'").all().map(({ key }) => puzzleType(key)));
   assert.ok(puzzleTypes.size >= 10, [...puzzleTypes].join());
   assert.ok(!puzzleTypes.has('launch'));
@@ -385,8 +386,60 @@ test('Planet Wissen und YouTube liefern Videokarten', () => {
 
   const entry = (id, title) => `<entry><yt:videoId>${id}</yt:videoId><title>${title}</title><published>2026-12-08T16:00:39+00:00</published></entry>`;
   const feed = `<feed><title>Videos</title>${entry('VAk-uyM8c0U', 'Kometen &amp; Co | Harald Lesch')}${entry('abcdefghijk', 'Human+ [Ganze Doku]')}${entry('"böse"', 'X')}</feed>`;
-  assert.deepEqual(parseChannel(feed, 'lesch').map(({ title, text, sourceUrl }) => [title, text, sourceUrl]), [
-    ['Kometen & Co', 'Ein Video des Kanals „Terra X Lesch & Co“ vom 8. Dezember 2026.', 'https://www.youtube.com/watch?v=VAk-uyM8c0U'],
+  assert.deepEqual(parseChannel(feed, 'lesch').map(({ title, published, sourceUrl }) => [title, published, sourceUrl]), [
+    ['Kometen & Co', '2026-12-08', 'https://www.youtube.com/watch?v=VAk-uyM8c0U'],
   ]);
-  for (const { channel, topic } of Object.values(VIDEO_SOURCES)) if (channel) assert.ok(topic in TOPICS);
+  for (const { form, channel, topic } of Object.values(SOURCES)) {
+    assert.ok(form !== 'youtube' || (/^UC[\w-]{22}$/.test(channel) && topic in TOPICS));
+  }
+});
+
+test('heise liefert Überschrift, Anriss und Link, aber keine Bilder und keine Werbung', () => {
+  const entry = (title, summary = 'Sie fliegt weiter. ') => `<entry><title type="html"><![CDATA[${title}]]></title><id>http://heise.de/-1157</id>
+    <published>2026-12-11T10:00:00+01:00</published><link href="https://www.heise.de/news/X-1157.html?wt_mc=rss"/>
+    <summary type="html"><![CDATA[${summary}]]></summary><content><![CDATA[<img src="https://www.heise.de/a.jpg">]]></content></entry>`;
+  const cards = parseHeise(entry('NASA: Voyager 1 &amp; ihre Daten') + entry('heise-Angebot: Kurs') + entry('KI-Update kompakt: X') + entry('Leer', ''));
+  assert.deepEqual(cards.map(({ title, text, topic, published, sourceUrl, imageUrl }) => [title, text, topic, published, sourceUrl, imageUrl]), [
+    ['NASA: Voyager 1 & ihre Daten', 'Sie fliegt weiter.', 'weltraum', '2026-12-11', 'https://www.heise.de/news/X-1157.html', undefined],
+  ]);
+  assert.equal(headlineTopic('KI findet neue Moleküle'), 'it');
+  assert.equal(headlineTopic('Radlader fährt auf zwei Rädern'), 'tech');
+});
+
+test('ESO-Karten brauchen den vollständigen Bildnachweis und Text ohne KI', async () => {
+  const item = (id, path = `germany/images/${id}`) => `<item><title>Galaxie ${id}</title><link>https://www.eso.org/public/${path}/</link>
+    <description>&lt;img src="x"&gt;&lt;p&gt;Eine &lt;a href="y"&gt;Galaxie&lt;/a&gt; [1] leuchtet.&lt;/p&gt;&lt;h3&gt;Links&lt;/h3&gt;</description>
+    <pubDate>Mon, 05 Oct 2026 06:00:00 +0200</pubDate><enclosure url="https://cdn.eso.org/images/screen/${id}.jpg" length="1" type="image/jpeg"></enclosure></item>`;
+  const asked = [];
+  const [, eso] = createNews({
+    text: async (url) => {
+      asked.push(url);
+      if (url.endsWith('potw/feed/')) return item('potw2640a') + item('potw2639a') + item('potw2638a') + item('potw2643a', 'videos/potw2643a');
+      if (url.endsWith('news/feed/')) return '';
+      const human = url.includes('2638') ? '' : 'This material is <strong>not</strong> AI generated';
+      return `<div class="credit"><p>ALMA/<a href="x">J. Koda</a></p></div>${human}`;
+    },
+  });
+  const cards = await eso.load((key) => key.includes('potw2639a'));
+  assert.deepEqual(cards.map(({ title, text, credit, topic, published }) => [title, text, credit, topic, published]), [
+    ['Galaxie potw2640a', 'Eine Galaxie leuchtet.', 'ALMA/J. Koda, CC BY 4.0', 'weltraum', '2026-10-05'],
+  ]);
+  assert.ok(!asked.some((url) => url.includes('potw2639a')));
+});
+
+test('Alte Meldungen verschwinden, außer jemand hat sie gesehen', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  const db = tempDatabase(t);
+  const [old, seen, fresh] = [1, 2, 3].map(() => addCard(db, { source: 'heise' }));
+  db.exec(`UPDATE cards SET published = CASE id WHEN ${fresh} THEN '2026-12-20' ELSE '2026-11-01' END`);
+  db.prepare("INSERT INTO card_states (profile_id, card_id, seen_at) VALUES (1, ?, '2026-11-02T00:00:00Z')").run(seen);
+  const none = async () => [];
+  await createRefill({
+    db, now: () => new Date(2026, 11, 23), wikidata: { factNames: [], lists: [] },
+    wikipedia: { lists: [], awardedArticles: none, teasers: none, onThisDay: none, articles: async () => new Map() },
+  }).run();
+  const left = db.prepare('SELECT id FROM cards ORDER BY id').all().map(({ id }) => id);
+  assert.ok(!left.includes(old));
+  assert.ok(left.includes(seen) && left.includes(fresh));
 });

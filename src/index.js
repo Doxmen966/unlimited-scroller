@@ -3,6 +3,7 @@ import { createHttp } from './http.js';
 import { createImages } from './images.js';
 import { createRefill } from './refill.js';
 import { createApp } from './server.js';
+import { createNews } from './sources/news.js';
 import { createVideos } from './sources/videos.js';
 import { createWikidata } from './sources/wikidata.js';
 import { createWikipedia } from './sources/wikipedia.js';
@@ -30,7 +31,7 @@ const images = createImages({ db, dataDir, fetchBytes: http.bytes });
 const wikipedia = createWikipedia(http);
 const refill = createRefill({
   db, wikipedia, wikidata: createWikidata(http, wikipedia),
-  videos: createVideos(http, wikipedia), afterRun: images.maintain,
+  sources: [...createVideos(http, wikipedia), ...createNews(http)], afterRun: images.maintain,
 });
 
 const server = createApp({

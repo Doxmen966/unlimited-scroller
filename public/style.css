@@ -374,6 +374,12 @@ main::-webkit-scrollbar,
 
 .date span { font-weight: 600; }
 
+.published {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .context { margin: 0 0 10px; }
 
 summary {
@@ -696,7 +702,8 @@ dialog li a {
   gap: 0 12px;
 }
 
-#channels { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+#youtube,
+#news { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 
 .choices label {
   display: flex;

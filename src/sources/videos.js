@@ -1,4 +1,4 @@
-import { VIDEO_SOURCES } from '../../public/topics.js';
+import { SOURCES } from '../../public/topics.js';
 import { htmlToText, shorten } from './text.js';
 import { topicOfCategories } from './topics.js';
 import { BATCH_SIZE } from './wikipedia.js';
@@ -50,7 +50,6 @@ export function parseClip({ title, videoinfo, globalusage = [] }) {
     sourceName: 'Wikimedia Commons',
     sourceUrl: info.descriptionurl,
     video: {
-      source: 'terrax',
       seconds: Math.round(info.duration),
       files: files.map(({ src, type }) => ({ url: src, type })),
     },
@@ -86,29 +85,29 @@ export function parsePlanetClip(html, { url, topic }) {
     licenseUrl: PLANET_LICENSE,
     sourceName: 'Planet Wissen (WDR)',
     sourceUrl: url,
-    video: { source: 'planet', seconds: Number(meta('video:duration')) || null, files: [{ url: `https:${file}`, type: 'video/mp4' }] },
+    video: { seconds: Number(meta('video:duration')) || null, files: [{ url: `https:${file}`, type: 'video/mp4' }] },
   };
 }
 
 /** Liest den öffentlichen Feed eines YouTube-Kanals. */
 export function parseChannel(xml, source) {
-  const { name, topic, skip } = VIDEO_SOURCES[source];
+  const { name, topic, skip } = SOURCES[source];
   return [...xml.matchAll(/<entry>(.*?)<\/entry>/gs)].map(([, entry]) => {
     const read = (tag) => plain(entry.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1]);
     const id = read('yt:videoId');
     const title = read('title');
     if (!/^[\w-]{11}$/.test(id) || !title || skip?.test(title)) return null;
-    const day = new Date(read('published')).toLocaleDateString('de-DE', { dateStyle: 'long', timeZone: 'Europe/Berlin' });
     return {
       sourceKey: `youtube:${id}`,
       topic,
       // Dahinter wiederholen manche Kanäle nur ihren Namen.
       title: title.split(' | ')[0].trim(),
-      text: `Ein Video des Kanals „${name}“ vom ${day}.`,
+      text: `Ein Video des Kanals „${name}“.`,
+      published: read('published').slice(0, 10),
       imageUrl: `https://i.ytimg.com/vi/${id}/hq720.jpg`,
       sourceName: `YouTube, „${name}“`,
       sourceUrl: `https://www.youtube.com/watch?v=${id}`,
-      video: { source, youtube: id },
+      video: { youtube: id },
     };
   }).filter(Boolean);
 }
@@ -179,9 +178,10 @@ export function createVideos(http, wikipedia) {
 
   // „UULF“ statt „UC“ liefert nur die normalen Videos, ohne Shorts und Livestreams.
   const loadChannel = async (source) => parseChannel(await http.text(
-    `https://www.youtube.com/feeds/videos.xml?playlist_id=UULF${VIDEO_SOURCES[source].channel.slice(2)}`,
+    `https://www.youtube.com/feeds/videos.xml?playlist_id=UULF${SOURCES[source].channel.slice(2)}`,
   ), source);
 
   const loaders = { terrax: loadTerraX, planet: loadPlanet };
-  return Object.keys(VIDEO_SOURCES).map((id) => ({ id, load: loaders[id] ?? (() => loadChannel(id)) }));
+  return Object.keys(SOURCES).filter((id) => SOURCES[id].form !== 'news')
+    .map((id) => ({ id, load: loaders[id] ?? (() => loadChannel(id)) }));
 }
