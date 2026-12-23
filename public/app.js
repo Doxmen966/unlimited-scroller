@@ -420,10 +420,12 @@ function playVideo(picture, { files }) {
   for (const { url, type } of files) {
     player.append(Object.assign(document.createElement('source'), { src: url, type }));
   }
-  // Der letzte Fehler heißt: Keine der Fassungen ließ sich abspielen.
-  player.lastChild.addEventListener('error', () => {
-    picture.innerHTML = '<p>Das Video ist gerade nicht erreichbar.</p>';
-  });
+  // Jede Fassung meldet ihren eigenen Fehler. Ist danach keine mehr übrig, geht es nicht.
+  player.addEventListener('error', () => setTimeout(() => {
+    if (player.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+      picture.innerHTML = '<p>Das Video ist gerade nicht erreichbar.</p>';
+    }
+  }, 100), true);
   picture.replaceChildren(player);
   player.focus();
 }
