@@ -1,3 +1,4 @@
+import { filesFromWikidata } from './files.js';
 import { htmlToText, sentences, shorten } from './text.js';
 import { CATEGORIES, topicOfHeading } from './topics.js';
 
@@ -9,6 +10,9 @@ export const BATCH_SIZE = 20;
 const IMAGES_PER_REQUEST = 50; // Obergrenze der Schnittstelle
 
 export const articleUrl = (title) => `${SITE}/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}`;
+/** Umkehrung von articleUrl, null bei Adressen außerhalb der deutschen Wikipedia. */
+export const articleTitle = (url) => (url?.startsWith(`${SITE}/wiki/`)
+  ? decodeURIComponent(url.slice(`${SITE}/wiki/`.length)).replaceAll('_', ' ') : null);
 const sourceName = (title) => `Wikipedia, „${title}“, ${LICENSE}, gekürzt`;
 const plainTitle = (title) => title.replace(/ \([^)]*\)$/, '');
 const attribute = (text) => htmlToText(text) ?? '';
@@ -56,13 +60,16 @@ export const withoutPhonetics = (text) => text
   .replace(/\[[^\]]*[ˈˌːʁɪʊəɐʃʒŋɔɛɾʑ][^\]]*\][,;]? ?/g, '')
   .replace(/ \(\)/g, '');
 
+// Schmaler wirkt ein Foto auf dem Handy unscharf. Zeichnungen lassen sich beliebig vergrößern.
+const MIN_WIDTH = 300;
 const LICENSE_OK = /^(CC BY(-SA)? \d|CC0|Public domain|Gemeinfrei|PD)/i;
 
 function imageOf(info) {
   const meta = Object.fromEntries(Object.entries(info?.extmetadata ?? {}).map(([key, { value }]) => [key, value]));
   const license = meta.LicenseShortName ?? '';
   if (!info?.thumburl || !LICENSE_OK.test(license)) return null;
-  if (!['image/jpeg', 'image/png', 'image/svg+xml', 'image/tiff'].includes(info.mime) || info.width < 500) return null;
+  if (!['image/jpeg', 'image/png', 'image/svg+xml', 'image/tiff'].includes(info.mime)) return null;
+  if (info.width < MIN_WIDTH && info.mime !== 'image/svg+xml') return null;
   const isFree = !license.startsWith('CC BY');
   const artist = attribute(meta.Attribution || meta.Artist || '');
   if (!artist && !isFree) return null;
@@ -130,6 +137,30 @@ export function createWikipedia(http) {
       [page.title.replace(/^[^:]+:/, ''), imageOf(page.imageinfo?.[0])]);
   }
 
+  /** Titelbild der Artikel, ersatzweise ein Bild aus Wikidata. */
+  async function imagesOfPages(pages) {
+    const imageByPage = new Map();
+    const collect = async (fileOf) => {
+      const files = [...new Set(pages.map(fileOf).filter(Boolean))];
+      const found = await images(files);
+      for (const page of pages) {
+        const image = found.get(fileOf(page));
+        if (image && !imageByPage.has(page.title)) imageByPage.set(page.title, image);
+      }
+    };
+    await collect((page) => page.pageimage?.replaceAll('_', ' '));
+    const ids = pages.filter(({ title }) => !imageByPage.has(title)).map((page) => page.pageprops?.wikibase_item).filter(Boolean);
+    if (!ids.length) return { imageByPage, imageChecked: true };
+    try {
+      const files = await filesFromWikidata(http, ids);
+      await collect((page) => files.get(page.pageprops?.wikibase_item));
+      return { imageByPage, imageChecked: true };
+    } catch (error) {
+      console.error(`Bildersuche in Wikidata fehlgeschlagen: ${error.message}`);
+      return { imageByPage, imageChecked: false };
+    }
+  }
+
   /** Alle Artikel, die direkt in einer der Kategorien stehen. */
   async function inCategories(names) {
     const titles = new Set();
@@ -164,8 +195,11 @@ export function createWikipedia(http) {
       `${SITE}/wiki/Wikipedia:Hauptseite/Schon_gewusst/Archiv/${year}/${String(month).padStart(2, '0')}`,
     )),
 
-    /** Holt Einleitung, Kategorien und Bild zu höchstens BATCH_SIZE Artikeln. */
-    async articles(titles) {
+    /**
+     * Holt Einleitung, Kategorien und Bild zu höchstens BATCH_SIZE Artikeln. `imageChecked`
+     * ist falsch, wenn die Bildersuche in Wikidata ausfiel und sich ein neuer Versuch lohnt.
+     */
+    async articles(titles, { withImages = true } = {}) {
       const pages = new Map();
       const aliases = new Map(titles.map((title) => [title, title]));
       const base = {
@@ -176,7 +210,7 @@ export function createWikipedia(http) {
         piprop: 'name',
         pilicense: 'free',
         pilimit: 'max',
-        ppprop: 'disambiguation',
+        ppprop: 'disambiguation|wikibase_item',
         clshow: '!hidden',
         cllimit: 'max',
         titles: titles.join('|'),
@@ -195,8 +229,7 @@ export function createWikipedia(http) {
         }
         next = result.continue;
       }
-      const files = [...pages.values()].map((page) => page.pageimage?.replaceAll('_', ' ')).filter(Boolean);
-      const imageByFile = await images([...new Set(files)]);
+      const { imageByPage, imageChecked } = withImages ? await imagesOfPages([...pages.values()]) : { imageByPage: new Map() };
 
       return new Map(titles.map((title) => {
         const page = pages.get(aliases.get(title));
@@ -211,7 +244,8 @@ export function createWikipedia(http) {
           categories: page.categories.map((category) => category.title.replace(/^Kategorie:/, '')),
           sourceName: sourceName(page.title),
           sourceUrl: articleUrl(page.title),
-          ...imageByFile.get(page.pageimage?.replaceAll('_', ' ')),
+          ...imageByPage.get(page.title),
+          imageChecked,
         }];
       }));
     },

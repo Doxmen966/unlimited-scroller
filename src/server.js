@@ -14,7 +14,7 @@ const types = {
 };
 
 const assets = new Map([
-  'index.html', 'app.js', 'topics.js', 'style.css', 'manifest.webmanifest',
+  'index.html', 'app.js', 'topics.js', 'zoom.js', 'style.css', 'manifest.webmanifest',
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'fonts/figtree.woff2', 'fonts/young-serif.woff2',
 ].map((name) => [name === 'index.html' ? '/' : `/${name}`, {

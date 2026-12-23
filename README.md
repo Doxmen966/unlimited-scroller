@@ -4,7 +4,8 @@ Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ru
 
 - Eine Karte pro Bildschirm, jede mit Link zum Original
 - „Mehr dazu“ klappt weitere Absätze aus dem Original auf
-- Jede vierte Karte ist ein Rätsel, von Hauptstädten über Zahlenreihen bis zum Buchstabensalat
+- Bilder lassen sich antippen und mit zwei Fingern vergrößern
+- Jede vierte Karte ist ein Rätsel, von Hauptstädten über Zahlenreihen bis zum Buchstabensalat, die Auflösung erklärt mehr dazu
 - „Gefällt mir“ und „Weniger“ steuern die Themen, etwa jede fünfte Karte kommt trotzdem von woanders
 - Nach acht Karten schlägt die App eine Pause vor, der Abstand ist einstellbar
 - 31 Kategorien zum An- und Abschalten, von Weltraum und Dinosauriern über Kunst, Musik und Sport bis zu ungelösten Rätseln und Irrtümern

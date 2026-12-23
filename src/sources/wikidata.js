@@ -1,6 +1,6 @@
+import { SPARQL } from './files.js';
 import { articleUrl } from './wikipedia.js';
 
-const ENDPOINT = 'https://query.wikidata.org/sparql';
 const SOURCE = 'Wikidata (CC0)';
 
 const GERMAN_ARTICLE = `?article schema:about ?item; schema:isPartOf <https://de.wikipedia.org/>; schema:name ?title.`;
@@ -17,9 +17,10 @@ const PAINTERS = [
 ];
 
 const QUERIES = {
-  states: `SELECT ?item ?title ?population ?area ?capital WHERE {
+  states: `SELECT ?item ?title ?population ?area ?capital ?capitalTitle WHERE {
     ?item wdt:P31 wd:Q3624078; wdt:P1082 ?population; wdt:P2046 ?area; wdt:P36 ?c.
     ?c rdfs:label ?capital. FILTER(LANG(?capital) = "de")
+    OPTIONAL { ?capitalArticle schema:about ?c; schema:isPartOf <https://de.wikipedia.org/>; schema:name ?capitalTitle. }
     FILTER NOT EXISTS { ?item wdt:P576 [] }
     ${GERMAN_ARTICLE} }`,
   mountains: `SELECT ?item ?title ?height WHERE {
@@ -178,24 +179,27 @@ const card = (topic, kind, key, item, fields) => ({
   topic, kind, sourceKey: `wikidata:${key}`, sourceName: SOURCE, sourceUrl: itemUrl(item.id), ...fields,
 });
 
-function quiz(topic, key, item, options, correct, title, text) {
+/** `topics` nennt die Artikel, deren Anfang bei der Auflösung als Erklärung erscheint. */
+function quiz(topic, key, item, options, correct, title, text, topics = [item.title]) {
   return card(topic, 'quiz', key, item, {
-    title, text, puzzle: { options, answer: options.indexOf(correct), about: item.title },
+    title, text, puzzle: { options, answer: options.indexOf(correct), about: item.title, topics },
   });
 }
 
 /** Rechenaufgabe: Die Lösung ist berechnet, die Quelle erklärt den Hintergrund. */
-function calculated(topic, key, article, options, correct, title, text) {
+function calculated(topic, key, article, options, correct, title, text, topics = [article]) {
   return {
     topic, kind: 'quiz', sourceKey: `wikidata:${key}`, title, text,
     sourceName: `Wikipedia, „${article}“`, sourceUrl: articleUrl(article),
-    puzzle: { options: options.map(String), answer: options.indexOf(correct), about: article },
+    puzzle: { options: options.map(String), answer: options.indexOf(correct), about: article, topics },
   };
 }
 
 const withImage = ({ imageUrl, credit, licenseUrl }, puzzle) => ({ ...puzzle, imageUrl, credit, licenseUrl });
 
 const NAMES = ['Ada', 'Ben', 'Clara', 'David', 'Emma', 'Finn', 'Greta', 'Hugo', 'Ida', 'Jonas', 'Karla', 'Leo', 'Mira', 'Nils', 'Olga', 'Paul'];
+
+const capitalTopics = ({ title, capitalTitle }) => [title, capitalTitle].filter(Boolean);
 
 const prime = (index) => {
   let found = 0;
@@ -227,7 +231,7 @@ const generators = {
     if (!others) return null;
     const options = shuffle([state, ...others], rng).map(({ title }) => title);
     return quiz('geo', `country:${state.id}`, state, options, state.title,
-      `Zu welchem Land gehört die Hauptstadt ${state.capital}?`, `${state.capital} ist die Hauptstadt: ${state.title}.`);
+      `Zu welchem Land gehört die Hauptstadt ${state.capital}?`, `${state.capital} ist die Hauptstadt: ${state.title}.`, capitalTopics(state));
   },
 
   compare({ states }, rng) {
@@ -239,7 +243,7 @@ const generators = {
     return quiz('geo', `compare:${first.id}-${second.id}`, larger, ['Stimmt', 'Stimmt nicht'],
       larger === first ? 'Stimmt' : 'Stimmt nicht',
       `Stimmt das? Größere Fläche als ${second.title}: ${first.title}`,
-      `${pair.map((state) => `${state.title}: ${format(Math.round(state.area))} km²`).join('. ')}.`);
+      `${pair.map((state) => `${state.title}: ${format(Math.round(state.area))} km²`).join('. ')}.`, pair.map(({ title }) => title));
   },
 
   letters({ states, elements }, rng) {
@@ -270,7 +274,7 @@ const generators = {
     const others = choose([...new Set(paintings.map(({ who }) => who))], 3, rng, (who) => who !== painting.who);
     if (!others) return null;
     return withImage(painting, quiz('kunst', `painting:${painting.id}`, painting, shuffle([painting.who, ...others], rng), painting.who,
-      'Wer hat dieses Bild gemalt?', `„${cleanTitle(painting.title)}“ stammt von ${painting.who}.`));
+      'Wer hat dieses Bild gemalt?', `„${cleanTitle(painting.title)}“ stammt von ${painting.who}.`, [painting.title, painting.who]));
   },
 
   author({ books }, rng) {
@@ -296,7 +300,7 @@ const generators = {
     const [place, question] = random([[0, 'am ältesten'], [1, 'am zweitältesten'], [2, 'genau in der Mitte'], [4, 'am jüngsten']], rng);
     const wrong = choose(names, 3, rng, (name) => name !== names[place]);
     return calculated('mathe', `order:${names.join('-')}-${place}`, 'Logical', shuffle([names[place], ...wrong], rng), names[place],
-      `${hints.join(' ')} Wer ist ${question}?`, `Von alt nach jung: ${names.join(', ')}.`);
+      `${hints.join(' ')} Wer ist ${question}?`, `Von alt nach jung: ${names.join(', ')}.`, []);
   },
 
   /** Ritter sagen immer die Wahrheit, Schurken lügen immer. Gestellt wird nur, was genau eine Lösung hat. */
@@ -321,7 +325,7 @@ const generators = {
     const [x, y] = solutions[0];
     return calculated('mathe', `knights:${a}-${b}-${first}-${second}`, 'Ritter und Knappen', cases.map(label), label([x, y]),
       `Ritter sagen immer die Wahrheit, Schurken lügen immer. ${a}: „${first}“ ${b}: „${second}“ Wer ist was?`,
-      `${label([x, y])}. Nur so passt alles: Der Satz von ${a} ist ${kindOf(x)}, der von ${b} ist ${kindOf(y)}.`);
+      `${label([x, y])}. Nur so passt alles: Der Satz von ${a} ist ${kindOf(x)}, der von ${b} ist ${kindOf(y)}.`, []);
   },
 
   hex(_, rng) {
@@ -352,7 +356,7 @@ const generators = {
     if (!others) return null;
     const options = shuffle([state, ...others], rng).map(({ capital }) => capital);
     return quiz('geo', `capital:${state.id}`, state, options, state.capital,
-      `Hauptstadt gesucht: ${state.title}`, `Die Hauptstadt ist ${state.capital}.`);
+      `Hauptstadt gesucht: ${state.title}`, `Die Hauptstadt ist ${state.capital}.`, capitalTopics(state));
   },
 
   // Der Abstand muss groß genug sein, damit neuere Zahlen die Antwort nicht kippen.
@@ -408,7 +412,7 @@ function largest(states, field, title, line, rng) {
   if (!chosen) return null;
   const sorted = chosen.toSorted((a, b) => b[field] - a[field]);
   return quiz('geo', `${field}:${chosen.map(({ id }) => id).sort().join('-')}`, sorted[0],
-    chosen.map((state) => state.title), sorted[0].title, title, `${sorted.map(line).join('. ')}.`);
+    chosen.map((state) => state.title), sorted[0].title, title, `${sorted.map(line).join('. ')}.`, sorted.map((state) => state.title));
 }
 
 function earliest(topic, key, items, title, gap, rng) {
@@ -420,7 +424,7 @@ function earliest(topic, key, items, title, gap, rng) {
   const sorted = chosen.toSorted((a, b) => a.year - b.year);
   return quiz(topic, `${key}:${chosen.map(({ id }) => id).sort().join('-')}`, sorted[0],
     chosen.map((item) => cleanTitle(item.title)), cleanTitle(sorted[0].title), title,
-    `${sorted.map((item) => `${item.year}: ${cleanTitle(item.title)}`).join('. ')}.`);
+    `${sorted.map((item) => `${item.year}: ${cleanTitle(item.title)}`).join('. ')}.`, sorted.map((item) => item.title));
 }
 
 function year(topic, key, items, title, text, rng) {
@@ -453,7 +457,7 @@ export function makePuzzle(type, facts, rng = Math.random) {
 
 export function createWikidata(http, { images }) {
   const sparql = async (query) =>
-    parseRows(await http.json(`${ENDPOINT}?${new URLSearchParams({ format: 'json', query })}`));
+    parseRows(await http.json(`${SPARQL}?${new URLSearchParams({ format: 'json', query })}`));
 
   // Nur gemeinfreie Bilder: Ihr Nachweis darf erst mit der Lösung erscheinen, denn er verrät sie oft.
   async function addImages(rows) {

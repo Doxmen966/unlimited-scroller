@@ -1,4 +1,5 @@
 import { PUZZLE_KINDS, TOPICS } from './topics.js';
+import { createZoom } from './zoom.js';
 
 const AHEAD = 4;
 const RETRY_MS = 15_000;
@@ -69,12 +70,17 @@ function puzzleHtml({ kind, puzzle }) {
 
 function cardHtml(card) {
   const picture = card.image
-    ? `<div class="picture"><img src="${card.image}" alt="${card.kind === 'fact' ? '' : 'Bild zum Rätsel'}" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
+    ? `<div class="picture${card.drawing ? ' whole' : ''}"><img src="${card.image}" alt="${card.kind === 'fact' ? '' : 'Bild zum Rätsel'}" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg>
+      <button type="button" class="enlarge" aria-label="Bild vergrößern">${icon('M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7')}</button></div>`
     : '';
   const source = card.sourceUrl ? `<p class="source">Quelle: ${link(card.sourceUrl, card.sourceName)}</p>` : '';
   const context = card.hasContext
     ? `<details class="context"><summary>Mehr dazu</summary><div aria-live="polite"></div></details>` : '';
-  const text = `<p class="text">${escape(card.text)}</p>${context}${source}`;
+  // Einzelne Artikel sind durch die Frage klar, bei mehreren gehört der Name dazu.
+  const explanation = card.explanation.map(({ title, url, text }) => `<p class="text">${
+    card.explanation.length > 1 ? `<b>${escape(title)}:</b> ` : ''}${escape(text)}</p>
+    <p class="source">${link(url, `Wikipedia, „${title}“, CC BY-SA 4.0, gekürzt`)}</p>`).join('');
+  const text = `<p class="text">${escape(card.text)}</p>${explanation}${context}${source}`;
   const credit = card.credit && card.image
     ? `<p class="source credit">Bild: ${card.licenseUrl ? link(card.licenseUrl, card.credit) : escape(card.credit)}</p>`
     : '';
@@ -114,7 +120,7 @@ function createElement(item) {
     const image = $('.picture img', element);
     image?.addEventListener('load', () => {
       const ratio = image.naturalWidth / image.naturalHeight;
-      image.parentElement.classList.toggle('whole', ratio < 0.6 || ratio > 2.4);
+      image.parentElement.classList.toggle('whole', card.drawing || ratio < 0.6 || ratio > 2.4);
     });
     image?.addEventListener('error', () => {
       if (card.kind !== 'fact') return replaceBroken(item);
@@ -304,6 +310,9 @@ function solve(element, verdict) {
   $('.verdict', element).textContent = verdict;
   $('.solution', element).hidden = false;
   element.classList.add('solved');
+  // Liegt noch keine Erklärung bereit, wird der Hintergrund gleich geladen.
+  const context = $('.context', element);
+  if (context && !itemOf(element).card.explanation.length) context.open = true;
 }
 
 function chooseOption(element, puzzle, chosen) {
@@ -344,15 +353,24 @@ const itemOf = (target) => {
   return element && items.find((item) => item.element === element);
 };
 
-let lastTap = { time: 0, picture: null };
+const TAP_MS = 300;
+const zoom = createZoom($('#zoom'));
+let lastTap = { time: 0, picture: null, timer: 0 };
 
+const enlarge = (picture, item) => {
+  const image = $('img', picture);
+  if (image.naturalWidth) zoom(image.src, image.alt || 'Bild zur Karte', item.card.drawing);
+};
+
+/** Einmal tippen vergrößert, zweimal schnell tippen heißt „Gefällt mir“. */
 function onPictureTap(picture, item) {
   const now = Date.now();
-  if (picture !== lastTap.picture || now - lastTap.time > 350) {
-    lastTap = { time: now, picture };
+  clearTimeout(lastTap.timer);
+  if (picture !== lastTap.picture || now - lastTap.time > TAP_MS) {
+    lastTap = { time: now, picture, timer: setTimeout(enlarge, TAP_MS, picture, item) };
     return;
   }
-  lastTap = { time: 0, picture: null };
+  lastTap = { time: 0, picture: null, timer: 0 };
   const heart = $('.heart', picture);
   heart.classList.remove('pop');
   heart.getBoundingClientRect(); // Startet die Animation neu.
@@ -365,6 +383,7 @@ feed.addEventListener('click', ({ target }) => {
   const item = itemOf(target);
   if (!item) return;
   const picture = target.closest('.picture');
+  if (target.closest('.enlarge')) return enlarge(picture, item);
   if (picture) return onPictureTap(picture, item);
   const button = target.closest('button');
   if (!button) return;
@@ -390,7 +409,7 @@ feed.addEventListener('input', ({ target }) => {
   $('.value', element).textContent = number(Number(target.value), card.puzzle);
 });
 addEventListener('keydown', (event) => {
-  if (dialog.open || profileDialog.open || event.target.matches('input, select')) return;
+  if (dialog.open || profileDialog.open || $('#zoom').open || event.target.matches('input, select')) return;
   const step = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
   if (!step) return;
   if (event.target.closest?.('summary, dialog')) return;

@@ -1,5 +1,6 @@
 import { PUZZLE_KINDS } from '../public/topics.js';
 import { pickCards, topicWeights } from './feed.js';
+import { articleTitle, articleUrl } from './sources/wikipedia.js';
 import { TOPICS, disabledPuzzles, disabledTopics, listProfiles, restEvery, saveSetting } from './profiles.js';
 
 const REST_CHOICES = [0, 5, 8, 15];
@@ -7,14 +8,13 @@ const MAX_NAME = 30;
 
 export class BadRequest extends Error {}
 
-const WIKIPEDIA = 'https://de.wikipedia.org/wiki/';
-
 /** Artikel, aus dem der Hintergrund zu einer Karte stammt. */
 function contextTitle(row) {
   if (row.puzzle) return JSON.parse(row.puzzle).about ?? null;
-  if (!row.source_url?.startsWith(WIKIPEDIA)) return null;
-  return decodeURIComponent(row.source_url.slice(WIKIPEDIA.length)).replaceAll('_', ' ');
+  return articleTitle(row.source_url);
 }
+
+const explanationText = (row) => JSON.parse(row.explanation ?? '[]').map(({ text }) => text).join(' ');
 
 const publicCard = (row) => ({
   id: row.id,
@@ -26,11 +26,14 @@ const publicCard = (row) => ({
   image: row.image_url ? `/api/images/${row.id}` : null,
   credit: row.credit,
   licenseUrl: row.license_url,
+  // Zeichnungen, Karten und Logos würden beim Beschneiden unlesbar.
+  drawing: /\.svg/i.test(row.image_url ?? ''),
   eventDate: row.event_date,
   sourceName: row.source_name,
   sourceUrl: row.source_url,
   opinion: row.opinion,
   saved: Boolean(row.saved),
+  explanation: row.explanation ? JSON.parse(row.explanation) : [],
   hasContext: contextTitle(row) !== null,
 });
 
@@ -153,10 +156,10 @@ export function createApi(db, loadContext, onTopicsChange) {
       if (!title) return null;
       const stored = card.context && JSON.parse(card.context);
       const paragraphs = stored ?? await loadContext(title, {
-        shown: card.puzzle ? '' : card.text, eventDate: card.event_date ?? undefined,
+        shown: card.puzzle ? explanationText(card) : card.text, eventDate: card.event_date ?? undefined,
       });
       if (!stored) db.prepare('UPDATE cards SET context = ? WHERE id = ?').run(JSON.stringify(paragraphs), id);
-      return { title, url: WIKIPEDIA + encodeURIComponent(title.replaceAll(' ', '_')), paragraphs };
+      return { title, url: articleUrl(title), paragraphs };
     },
 
     /** Macht alle gesehenen Karten wieder verfügbar. Bewertungen und Gemerktes bleiben. */

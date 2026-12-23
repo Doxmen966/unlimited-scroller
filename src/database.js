@@ -130,6 +130,12 @@ const migrations = [
    ALTER TABLE cards DROP COLUMN saved;
    ALTER TABLE cards DROP COLUMN reported;
    CREATE INDEX cards_topic ON cards (topic, kind);`,
+
+  // Bilder nachtragen, die bisher als zu klein galten oder nur in Wikidata stehen, und
+  // Erklärungen zur Auflösung eines Rätsels. Die Länder brauchen dafür den Artikel ihrer Hauptstadt.
+  `ALTER TABLE cards ADD COLUMN image_checked INTEGER NOT NULL DEFAULT 0 CHECK (image_checked IN (0, 1));
+   ALTER TABLE cards ADD COLUMN explanation TEXT;
+   DELETE FROM meta WHERE key = 'facts_at_states';`,
 ];
 
 export function openDatabase(dataDir, version = migrations.length) {

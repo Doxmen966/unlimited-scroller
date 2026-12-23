@@ -9,7 +9,7 @@ import { createRefill } from '../src/refill.js';
 import { htmlToText, sentences, shorten } from '../src/sources/text.js';
 import { CATEGORIES, topicOfCategories } from '../src/sources/topics.js';
 import { PUZZLE_TYPES, createWikidata, earliestYear, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
-import { parseAwardList, parseTeasers, pickContext, withoutPhonetics } from '../src/sources/wikipedia.js';
+import { articleTitle, articleUrl, createWikipedia, parseAwardList, parseTeasers, pickContext, withoutPhonetics } from '../src/sources/wikipedia.js';
 import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
 
 test('Hochgestellte Zahlen bleiben erhalten, Unübersetzbares wird verworfen', () => {
@@ -206,6 +206,76 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
   assert.ok(!puzzleTypes.has('launch'));
   await refill.run();
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact'").get().count, 3);
+});
+
+test('Kleine Fotos zählen, fehlende kommen aus Wikidata', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const page = (title, item, pageimage) => ({
+    pageid: title.length, title, pageimage, pageprops: { wikibase_item: item },
+    extract: `<p>${title} ist eine Person, über die hier genug Text für eine Karte steht, wirklich genug Text.</p>`,
+  });
+  const info = (width) => [{
+    width, mime: 'image/jpeg', thumburl: `https://example.org/${width}.jpg`,
+    extmetadata: { LicenseShortName: { value: 'CC0' } },
+  }];
+  let online = true;
+  const { articles } = createWikipedia({
+    json: async (url) => {
+      const { searchParams: query, hostname } = new URL(url);
+      if (hostname === 'query.wikidata.org') {
+        if (!online) throw new Error('aus');
+        assert.match(query.get('query'), /wd:Q2 wd:Q3/);
+        const file = (id, name) => ({ item: { value: `http://x/${id}` }, file: { value: `http://x/${name}` } });
+        return { results: { bindings: [file('Q2', 'Foto%20B.jpg'), file('Q2', 'Logo.svg')] } };
+      }
+      if (query.get('prop') === 'imageinfo') {
+        const widths = { 'Datei:A.jpg': 431, 'Datei:Winzig.jpg': 120, 'Datei:Foto B.jpg': 900 };
+        return { query: { pages: query.get('titles').split('|').map((title) => ({ title, imageinfo: info(widths[title]) })) } };
+      }
+      return { query: { pages: [page('A', 'Q1', 'A.jpg'), page('BB', 'Q2', 'Winzig.jpg'), page('CCC', 'Q3')] } };
+    },
+  });
+  const urls = async () => [...(await articles(['A', 'BB', 'CCC'])).values()].map(({ imageUrl, imageChecked }) => [imageUrl, imageChecked]);
+  assert.deepEqual(await urls(), [['https://example.org/431.jpg', true], ['https://example.org/900.jpg', true], [undefined, true]]);
+  online = false;
+  assert.deepEqual((await urls())[1], [undefined, false]);
+  assert.equal(articleTitle(articleUrl('Wer? Ich (Film)')), 'Wer? Ich (Film)');
+  assert.equal(articleTitle('https://www.wikidata.org/wiki/Q1'), null);
+});
+
+test('Vorhandene Karten bekommen Bilder, Rätsel eine Erklärung', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  const db = tempDatabase(t);
+  const [card, quiz, old] = [addCard(db), addCard(db, { kind: 'quiz' }), addCard(db, { kind: 'quiz' })];
+  db.prepare('UPDATE cards SET source_url = ? WHERE id = ?').run(articleUrl('Betty White'), card);
+  db.prepare('UPDATE cards SET puzzle = ? WHERE id = ?').run('{"answer":0,"topics":["Chile","Fehlt","Peru"]}', quiz);
+  db.prepare('UPDATE cards SET puzzle = ? WHERE id = ?').run('{"answer":0,"about":"Chile"}', old);
+  const asked = [];
+  const fail = async () => { throw new Error('aus'); };
+  const refill = createRefill({
+    db,
+    wikipedia: {
+      lists: [], awardedArticles: fail, teasers: fail, onThisDay: fail,
+      articles: async (titles, options) => {
+        asked.push(...titles);
+        return new Map(titles.map((title) => [title, title === 'Fehlt' ? null : {
+          title, text: `${title} ist lang. X${'x'.repeat(230)}.`, sourceUrl: articleUrl(title),
+          ...(options?.withImages !== false && { imageUrl: 'https://example.org/b.jpg', credit: 'Foto', imageChecked: true }),
+        }]));
+      },
+    },
+    wikidata: { factNames: [], lists: [] },
+  });
+  await refill.run();
+  const get = (id) => db.prepare('SELECT * FROM cards WHERE id = ?').get(id);
+  assert.deepEqual([get(card).image_url, get(card).credit], ['https://example.org/b.jpg', 'Foto']);
+  assert.deepEqual(JSON.parse(get(quiz).explanation).map(({ title, text }) => [title, text]),
+    [['Chile', 'Chile ist lang.'], ['Peru', 'Peru ist lang.']]);
+  assert.match(JSON.parse(get(old).explanation)[0].text, /x\.$/);
+  asked.length = 0;
+  await refill.run();
+  assert.ok(!asked.includes('Betty White') && !asked.includes('Fehlt'), 'nichts wird doppelt abgefragt');
 });
 
 test('Nach „zu viele Anfragen“ wird gewartet und wiederholt', async () => {
