@@ -91,16 +91,55 @@ const migrations = [
    UPDATE cards SET topic = 'weltraum' WHERE source_key GLOB 'wikidata:launch:*' OR source_key GLOB 'wikidata:launches:*';
    UPDATE candidates SET used = 0 WHERE topic IS NULL AND event_date IS NULL
      AND teaser NOT IN (SELECT title FROM cards);`,
+
+  // Profile: Gesehenes, Bewertungen und Einstellungen gehören jetzt einer Person.
+  // Was bisher gespeichert war, übernimmt das erste Profil.
+  `CREATE TABLE profiles (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     name TEXT NOT NULL COLLATE NOCASE UNIQUE
+   ) STRICT;
+   INSERT INTO profiles (name) VALUES ('Profil 1');
+
+   CREATE TABLE profile_settings (
+     profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+     key TEXT NOT NULL,
+     value TEXT NOT NULL,
+     PRIMARY KEY (profile_id, key)
+   ) STRICT, WITHOUT ROWID;
+   INSERT INTO profile_settings (profile_id, key, value)
+   SELECT 1, key, value FROM meta WHERE key IN ('rest_every', 'disabled_topics', 'disabled_puzzles');
+   DELETE FROM meta WHERE key IN ('rest_every', 'disabled_topics', 'disabled_puzzles');
+
+   CREATE TABLE card_states (
+     profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+     card_id INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+     seen_at TEXT,
+     opinion TEXT CHECK (opinion IN ('like', 'less')),
+     saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1)),
+     reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
+     PRIMARY KEY (profile_id, card_id)
+   ) STRICT, WITHOUT ROWID;
+   INSERT INTO card_states (profile_id, card_id, seen_at, opinion, saved, reported)
+   SELECT 1, id, seen_at, opinion, saved, reported FROM cards
+   WHERE seen_at IS NOT NULL OR opinion IS NOT NULL OR saved = 1 OR reported = 1;
+   CREATE INDEX card_states_card ON card_states (card_id);
+
+   DROP INDEX cards_unseen;
+   ALTER TABLE cards DROP COLUMN seen_at;
+   ALTER TABLE cards DROP COLUMN opinion;
+   ALTER TABLE cards DROP COLUMN saved;
+   ALTER TABLE cards DROP COLUMN reported;
+   CREATE INDEX cards_topic ON cards (topic, kind);`,
 ];
 
-export function openDatabase(dataDir) {
+export function openDatabase(dataDir, version = migrations.length) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, 'scroller.db'));
   try {
     // Bewusst kein WAL: Unraid legt appdata oft über ein FUSE-Dateisystem ab,
     // auf dem der gemeinsame WAL-Speicher unzuverlässig ist.
     db.exec('PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;');
-    migrate(db);
+    migrate(db, version);
   } catch (error) {
     db.close();
     throw error;
@@ -108,14 +147,14 @@ export function openDatabase(dataDir) {
   return db;
 }
 
-function migrate(db) {
+function migrate(db, target) {
   const { user_version: current } = db.prepare('PRAGMA user_version').get();
   if (current > migrations.length) {
     throw new Error(
       `Die Daten stammen aus einer neueren App-Version (Schema ${current}, bekannt bis ${migrations.length}).`,
     );
   }
-  for (let version = current; version < migrations.length; version++) {
+  for (let version = current; version < target; version++) {
     db.exec('BEGIN');
     try {
       db.exec(migrations[version]);

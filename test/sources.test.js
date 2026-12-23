@@ -68,6 +68,8 @@ test('Kategorien ergeben ein Thema oder nichts', () => {
   assert.equal(topicOfCategories(['Literatur (20. Jahrhundert)', 'Literatur (Italienisch)']), 'lit');
   assert.equal(topicOfCategories(['Album 1999', 'Mordopfer']), null);
   assert.equal(topicOfCategories(['Gegründet 1956']), null);
+  // Wortteile dürfen nicht täuschen: Mitglied ist kein Lied, Transport kein Sport.
+  assert.equal(topicOfCategories(['Mitglied der Akademie', 'Person (Hamburg )', 'Transport', 'Verband', 'Geologe']), 'natur');
 });
 
 test('Jede Kategorie hat Farbe und Quelle, jede Rätselart gehört zu einer Gruppe', () => {
@@ -244,7 +246,7 @@ test('Bilder werden einmal geladen und danach aus dem Speicher geliefert', async
   assert.equal(await getImage(bad), null);
   assert.equal(await getImage(9999), null);
 
-  db.prepare("UPDATE cards SET seen_at = '2020-01-01T00:00:00Z'").run();
+  db.exec(`INSERT INTO card_states (profile_id, card_id, seen_at) SELECT 1, id, '2020-01-01T00:00:00Z' FROM cards`);
   await maintain();
   await getImage(good);
   assert.equal(calls, 3, 'altes Bild wurde gelöscht und bei Bedarf neu geladen');

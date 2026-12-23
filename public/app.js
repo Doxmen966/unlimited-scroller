@@ -7,6 +7,9 @@ const HEART = 'M12 20.5C5 15.5 2.5 12 2.5 8.4A4.9 4.9 0 0 1 12 6.6a4.9 4.9 0 0 1
 const $ = (selector, root = document) => root.querySelector(selector);
 const feed = $('#feed');
 const dialog = $('#taste');
+const profileDialog = $('#profiles');
+
+let profile = null; // { id, name }
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 const number = (value, puzzle) => {
@@ -15,13 +18,14 @@ const number = (value, puzzle) => {
 };
 
 async function api(path, body) {
-  const response = await fetch(path, body && {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { ...(profile && { 'X-Profile': profile.id }), ...(body && { 'Content-Type': 'application/json' }) },
+    body: body && JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`${path}: Status ${response.status}`);
-  return response.json();
+  if (response.ok) return response.json();
+  const { error } = await response.json().catch(() => ({}));
+  throw Object.assign(new Error(`${path}: ${error ?? `Status ${response.status}`}`), { status: response.status, reason: error });
 }
 
 const report = (error) => console.error(error);
@@ -386,7 +390,7 @@ feed.addEventListener('input', ({ target }) => {
   $('.value', element).textContent = number(Number(target.value), card.puzzle);
 });
 addEventListener('keydown', (event) => {
-  if (dialog.open || event.target.matches('input, select')) return;
+  if (dialog.open || profileDialog.open || event.target.matches('input, select')) return;
   const step = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
   if (!step) return;
   if (event.target.closest?.('summary, dialog')) return;
@@ -436,6 +440,7 @@ async function showTaste() {
   $('#recent').innerHTML = recent.length ? list(recent) : '<p>Noch nichts gesehen.</p>';
   $('#rest').value = rest;
   $('#stock').textContent = `Ungesehene Karten auf Vorrat: ${unseen.toLocaleString('de-DE')}`;
+  $('#profile-name').textContent = profile.name;
   if (!dialog.open) dialog.showModal();
 }
 
@@ -482,26 +487,24 @@ $('#rest').addEventListener('change', async ({ target }) => {
     report(error);
   }
 });
-// Beide Knöpfe lassen sich nicht rückgängig machen, daher erst nach einem zweiten Tipp.
-for (const [id, path] of [['#restart', '/api/restart'], ['#reset-all', '/api/reset']]) {
-  const button = $(id);
+// Lässt sich nicht rückgängig machen, daher erst nach einem zweiten Tipp.
+function confirmTwice(button, host, action) {
   const label = button.textContent;
-  button.addEventListener('click', async () => {
-    if (!button.dataset.sure) {
-      button.dataset.sure = 'true';
-      button.textContent = 'Wirklich? Noch einmal tippen';
-      return;
-    }
-    try {
-      await api(path, {});
-      location.reload();
-    } catch (error) {
-      report(error);
-    }
-  });
-  dialog.addEventListener('close', () => {
+  const calm = () => {
     delete button.dataset.sure;
     button.textContent = label;
+  };
+  button.addEventListener('click', () => {
+    if (button.dataset.sure) return action().catch(report);
+    button.dataset.sure = 'true';
+    button.textContent = 'Wirklich? Noch einmal tippen';
+  });
+  host.addEventListener('close', calm);
+}
+for (const [id, path] of [['#restart', '/api/restart'], ['#reset-all', '/api/reset']]) {
+  confirmTwice($(id), dialog, async () => {
+    await api(path, {});
+    location.reload();
   });
 }
 $('#reset').addEventListener('click', async () => {
@@ -519,9 +522,93 @@ $('#reset').addEventListener('click', async () => {
   }
 });
 
-try {
-  restEvery = (await api('/api/taste')).restEvery;
-} catch (error) {
-  report(error);
+/* ---------- Profile ---------- */
+
+function useProfile(id) {
+  localStorage.setItem('profile', id);
+  location.reload();
 }
-fill();
+
+function chooseProfile(profiles) {
+  $('#profile-list').innerHTML = profiles.map(({ id, name }) =>
+    `<button type="button" data-profile="${id}" aria-current="${id === profile?.id}">${escape(name)}</button>`).join('');
+  $('#edit-profile').hidden = !profile;
+  $('#edit-name').value = profile?.name ?? '';
+  $('#delete-profile').hidden = profiles.length === 1;
+  $('#profile-error').textContent = '';
+  if (!profileDialog.open) profileDialog.showModal();
+}
+
+/** Fehler wie ein vergebener Name gehören in den Dialog. */
+async function tryProfile(work) {
+  try {
+    await work();
+  } catch (error) {
+    $('#profile-error').textContent = error.reason ?? 'Der Server ist gerade nicht erreichbar.';
+    if (!error.reason) report(error);
+  }
+}
+
+$('#switch').addEventListener('click', async () => {
+  try {
+    const { profiles } = await api('/api/profiles');
+    dialog.close();
+    chooseProfile(profiles);
+  } catch (error) {
+    report(error);
+  }
+});
+$('#profile-list').addEventListener('click', ({ target }) => {
+  const { profile: id } = target.dataset;
+  if (!id) return;
+  if (Number(id) === profile?.id) profileDialog.close();
+  else useProfile(id);
+});
+$('#add-profile').addEventListener('submit', (event) => {
+  event.preventDefault();
+  tryProfile(async () => useProfile((await api('/api/profiles', { name: $('#new-name').value })).id));
+});
+$('#edit-profile form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  tryProfile(async () => {
+    await api(`/api/profiles/${profile.id}`, { name: $('#edit-name').value });
+    location.reload();
+  });
+});
+confirmTwice($('#delete-profile'), profileDialog, () => tryProfile(async () => {
+  await api(`/api/profiles/${profile.id}/delete`, {});
+  localStorage.removeItem('profile');
+  location.reload();
+}));
+profileDialog.addEventListener('click', ({ target }) => {
+  if (target === profileDialog && profile) profileDialog.close();
+});
+// Ohne Profil gibt es keinen Feed, also bleibt die Auswahl offen.
+profileDialog.addEventListener('cancel', (event) => {
+  if (!profile) event.preventDefault();
+});
+// Der Browser lässt sich davon nur einmal aufhalten.
+profileDialog.addEventListener('close', () => {
+  if (!profile) profileDialog.showModal();
+});
+
+async function start() {
+  try {
+    const { profiles } = await api('/api/profiles');
+    const stored = Number(localStorage.getItem('profile'));
+    profile = profiles.length === 1 ? profiles[0] : profiles.find(({ id }) => id === stored) ?? null;
+    if (!profile) {
+      $('#open').hidden = true;
+      return chooseProfile(profiles);
+    }
+    localStorage.setItem('profile', profile.id);
+    restEvery = (await api('/api/taste')).restEvery;
+  } catch (error) {
+    report(error);
+    if (!items.length) append({ notice: 'offline' });
+    setTimeout(start, RETRY_MS);
+    return;
+  }
+  fill();
+}
+start();

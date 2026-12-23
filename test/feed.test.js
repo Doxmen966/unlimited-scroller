@@ -16,11 +16,13 @@ async function start(t, db, options) {
     server.closeAllConnections();
     server.close();
   });
+  const headers = {};
   const url = `http://127.0.0.1:${server.address().port}`;
   return {
-    get: async (path) => (await fetch(url + path)).json(),
+    headers,
+    get: async (path) => (await fetch(url + path, { headers })).json(),
     post: (path, body) => fetch(url + path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
     url,
   };
@@ -46,8 +48,8 @@ test('Jede vierte Karte ist ein Rätsel, auch über mehrere Abrufe', (t) => {
     }
   }
   const random = seededRandom();
-  const first = pickCards(db, { count: 5, random });
-  const second = pickCards(db, { count: 7, position: 5, exclude: first.map(({ id }) => id), random });
+  const first = pickCards(db, 1, { count: 5, random });
+  const second = pickCards(db, 1, { count: 7, position: 5, exclude: first.map(({ id }) => id), random });
   const kinds = [...first, ...second].map(({ kind }) => kind === 'fact');
   assert.deepEqual(kinds, [true, true, true, false, true, true, true, false, true, true, true, false]);
 });
@@ -55,11 +57,13 @@ test('Jede vierte Karte ist ein Rätsel, auch über mehrere Abrufe', (t) => {
 test('Likes bringen mehr aus einem Thema, ohne die anderen zu verdrängen', (t) => {
   const db = tempDatabase(t);
   for (const topic of TOPICS) for (let i = 0; i < 300; i++) addCard(db, { topic });
-  db.exec(`UPDATE cards SET opinion = 'like' WHERE id IN (SELECT id FROM cards WHERE topic = 'geo' LIMIT 10);
-           UPDATE cards SET opinion = 'less' WHERE id IN (SELECT id FROM cards WHERE topic = 'it' LIMIT 10);`);
-  const { natur, it, geo, musik } = topicWeights(db);
+  for (const [opinion, topic] of [['like', 'geo'], ['less', 'it']]) {
+    db.prepare(`INSERT INTO card_states (profile_id, card_id, opinion)
+      SELECT 1, id, ? FROM cards WHERE topic = ? LIMIT 10`).run(opinion, topic);
+  }
+  const { natur, it, geo, musik } = topicWeights(db, 1);
   assert.deepEqual({ natur, it, geo, musik }, { natur: 3, it: 0.5, geo: 23, musik: 3 });
-  const counts = Object.groupBy(pickCards(db, { count: 300, random: seededRandom() }), ({ topic }) => topic);
+  const counts = Object.groupBy(pickCards(db, 1, { count: 300, random: seededRandom() }), ({ topic }) => topic);
   for (const topic of TOPICS) assert.ok(counts[topic]?.length > 0, topic);
   for (const topic of ['natur', 'tech', 'it', 'gesch']) assert.ok(counts.geo.length > counts[topic].length);
 });
@@ -100,7 +104,7 @@ test('Rätselarten wechseln sich ab, auch wenn eine Art überwiegt', (t) => {
     VALUES (?, 'it', ?, 'Rätsel', 'Text', '{"answer":1}', 'Quelle', 'https://example.org/')`);
   for (let i = 0; i < 30; i++) add.run(`bits:${i}`, 'bits');
   for (const type of ['capital', 'element', 'hex']) add.run(`wikidata:${type}:1`, 'quiz');
-  const cards = pickCards(db, { count: 16, random: seededRandom() }).filter(({ kind }) => kind !== 'fact');
+  const cards = pickCards(db, 1, { count: 16, random: seededRandom() }).filter(({ kind }) => kind !== 'fact');
   assert.equal(new Set(cards.map(({ source_key: key }) => puzzleType(key))).size, 4);
 });
 
@@ -187,4 +191,46 @@ test('Rätselarten lassen sich einzeln abschalten, danach kommen eben Fakten', a
   await app.post('/api/settings', { disabledPuzzles: Object.keys(PUZZLE_KINDS) });
   assert.deepEqual(await types(), []);
   assert.equal((await app.post('/api/settings', { disabledPuzzles: ['constructor'] })).status, 400);
+});
+
+test('Profile haben eigene Verläufe, Bewertungen und Einstellungen', async (t) => {
+  const db = tempDatabase(t);
+  const [first, second] = [addCard(db), addCard(db)];
+  const app = await start(t, db);
+  await app.post(`/api/cards/${first}`, { seen: true, opinion: 'like', saved: true });
+  await app.post('/api/settings', { restEvery: 5, disabledTopics: ['sport'] });
+
+  const { id } = await (await app.post('/api/profiles', { name: '  Anna ' })).json();
+  assert.deepEqual((await app.get('/api/profiles')).profiles.map(({ name }) => name), ['Profil 1', 'Anna']);
+  assert.equal((await fetch(`${app.url}/api/taste`)).status, 400, 'Gerät muss sich entscheiden');
+
+  app.headers['X-Profile'] = String(id);
+  let taste = await app.get('/api/taste');
+  assert.deepEqual([taste.weights.natur, taste.saved, taste.recent, taste.restEvery, taste.disabledTopics, taste.unseen], [3, [], [], 8, [], 2]);
+  await app.post(`/api/cards/${second}`, { seen: true });
+  assert.deepEqual((await app.get('/api/feed')).cards.map((card) => [card.id, card.opinion, card.saved]), [[first, null, false]]);
+  await app.post('/api/reset', {});
+
+  app.headers['X-Profile'] = '1';
+  taste = await app.get('/api/taste');
+  assert.deepEqual([taste.weights.natur, taste.saved.length, taste.restEvery, taste.disabledTopics, taste.unseen], [5, 1, 5, ['sport'], 1]);
+  assert.deepEqual((await app.get('/api/feed')).cards.map((card) => card.id), [second]);
+});
+
+test('Profile umbenennen und löschen, das letzte bleibt', async (t) => {
+  const db = tempDatabase(t);
+  const card = addCard(db);
+  const app = await start(t, db);
+  assert.equal((await app.post('/api/profiles/1/delete', {})).status, 400);
+  assert.equal((await app.post('/api/profiles', { name: 'profil 1' })).status, 400);
+  assert.equal((await app.post('/api/profiles', { name: ' ' })).status, 400);
+  assert.equal((await app.post('/api/profiles', { name: 'x'.repeat(31) })).status, 400);
+  assert.equal((await app.post('/api/profiles', {})).status, 400);
+  assert.equal((await app.post('/api/profiles/1', { name: 'Ben' })).status, 200);
+  await app.post(`/api/cards/${card}`, { saved: true });
+  const { id } = await (await app.post('/api/profiles', { name: 'Anna' })).json();
+  assert.equal((await app.post('/api/profiles/1/delete', {})).status, 200);
+  assert.equal((await app.post('/api/profiles/1/delete', {})).status, 400);
+  assert.deepEqual((await app.get('/api/profiles')).profiles, [{ id, name: 'Anna' }]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM card_states').get().count, 0);
 });

@@ -104,7 +104,7 @@ const NOTABLE = [
   ['philo', 90, ['Q4964182'], 'P106'],
 ];
 
-const notableQuery = ([, links, classes, property = 'P31', extra = '']) => `SELECT DISTINCT ?title WHERE { ${IN_ORDER}
+const notableQuery = ([, links, classes, property = 'P31', extra = ''], hint) => `SELECT DISTINCT ?title WHERE { ${hint}
   VALUES ?class { ${classes.map((id) => `wd:${id}`).join(' ')} }
   ?item wdt:${property} ?class; wikibase:sitelinks ?links. FILTER(?links >= ${links}) ${extra} ${GERMAN_ARTICLE} }`;
 
@@ -473,7 +473,11 @@ export function createWikidata(http, { images }) {
     lists: NOTABLE.map((entry) => ({
       id: `wikidata:${entry[2][0]}`,
       topic: entry[0],
-      load: async () => (await sparql(notableQuery(entry))).map(({ title }) => title),
+      async load() {
+        // Für Klassen mit Hunderttausenden Einträgen, etwa Berge, ist die eigene Reihenfolge des Dienstes schneller.
+        const rows = await sparql(notableQuery(entry, IN_ORDER)).catch(() => sparql(notableQuery(entry, '')));
+        return rows.map(({ title }) => title);
+      },
     })),
   };
 }

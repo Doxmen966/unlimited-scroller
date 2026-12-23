@@ -83,7 +83,7 @@ const byHeading = new Map(Object.entries(HEADINGS).flatMap(([topic, names]) => n
 export const topicOfHeading = (heading) => byHeading.get(heading) ?? null;
 
 // Themen, die in einem Feed zum Zeitvertreib nichts verloren haben.
-const UNWANTED = /pornog|sexual|sexspielzeug|erotik|vergewaltig|mord\b|mordfall|mordopfer|suizid/i;
+const UNWANTED = /pornog|sexual|sexspielzeug|erotik|vergewaltig|mord(?!red)|suizid/i;
 
 export const isUnwanted = (categories) => categories.some((name) => UNWANTED.test(name));
 
@@ -98,25 +98,25 @@ const CATEGORY_RULES = [
   ['irrtum', /moderne sage|falschmeldung|wissenschaftlicher witz|wissenschaftliche fälschung|fälscher|überholte theorie|hochstapler|scherz/i],
   ['rekorde', /rekord/i],
   ['auto', /automobil|kraftfahrzeug|pkw|motorrad|kraftwagen|omnibus|kleinwagen|sportwagenmodell/i],
-  ['sport', /sport|fußball|olympi|turnier|rennfahrer|rennstrecke|leichtathlet|boxer|radrenn|schwimmer \(|turner \(/i],
+  ['sport', /(?<!tran)sport|fußball|olympi|turnier|rennfahrer|rennstrecke|leichtathlet|boxer|radrenn|schwimmer \(|turner \(/i],
   ['film', /film|fernseh|schauspiel|hörfunk|sitcom/i],
-  ['musik', /album|lied\b|^lied|sänger|musik|band$|oper\b|komponist|orgel|orchester|pianist|instrument \(/i],
+  ['musik', /album|(?<!g)lied\b|sänger|musik|\bband\b|rockband|popband|oper\b|komponist|orgel|orchester|pianist|instrument \(/i],
   ['spiele', /computerspiel|brettspiel|kartenspiel|spielkonsole|^spiel|spielzeug|schach/i],
   ['it', /informatik|software|programmier|betriebssystem|computer|internet|algorithm|kryptolog|datenbank|netzwerkprotokoll|dateiformat|künstliche intelligenz/i],
   ['weltraum', /astronom|raumfahrt|raumsonde|satellit|weltraum|exoplanet|asteroid|\bstern\b|sternbild|galaxie|meteorit|teleskop|planet/i],
   ['urzeit', /dinosaur|fossil|paläont|ausgestorbene/i],
   ['wetter', /meteorolog|wetter|klima|wolke|\bwind\b|sturm/i],
   ['mathe', /mathemati|geometrie|zahlentheorie|\blogik/i],
-  ['tiere', /botanik|zoolog|vögel|vogel|käfer|falter|insekt|spinne|säugetier|fische|pilz|pflanze|gewächse|echsen|schlangen|frosch|baumart|hunderasse|tierart|individuelle(s|r) (tier|baum)/i],
+  ['tiere', /botanik|zoolog|vögel|vogel|käfer|falter|insekt|spinne|säugetier|fische|pilz|pflanze|gewächse|echsen|schlangen|frosch|baumart|endemisch|libelle|fledermäuse|mykologie|hunderasse|tierart|individuelle(s|r) (tier|baum)/i],
   ['medizin', /medizin|krankheit|arzneimittel|anatomie|chirurg|\barzt|virus|bakteri|hygiene/i],
   ['essen', /speise|gericht\b.*küche|küche|getränk|gebäck|wurst|käse|\bbier|\bwein|lebensmittel|backware|süßware|gemüse|kochen|koch \(|restaurant|kaffee/i],
   ['arch', /archäolog|ausgrabung|steinzeit|bronzezeit|eisenzeit|ägyptolog/i],
-  ['mythen', /mytholog|gottheit|fabelwesen|sagengestalt|sage\b|religion|kloster|heilige|bibel|bischof|papst|christ|judentum|islam|buddhis|hinduis|theolog/i],
+  ['mythen', /mytholog|gottheit|fabelwesen|sagengestalt|sage\b|religion|kloster|heilige|bibel|bischof|papst|christentum|christlich|judentum|islam|buddhis|hinduis|theolog/i],
   ['sprache', /sprache|redewendung|geflügeltes wort|linguist|sprachwissen|schriftsystem|namenkunde|dialekt|wortschatz|etymolog/i],
   ['psycho', /psycholog|psychiat|optische täuschung/i],
   ['philo', /philosoph|gedankenexperiment|paradox/i],
   ['kunst', /gemälde|maler|bildhauer|skulptur|kunstwerk|bildende kunst|grafiker|museum|plastik|fotograf|denkmal/i],
-  ['bau', /architekt|bauwerk|brücke|turm|burg |schloss |erbaut|kirchengebäude|hochhaus|tunnel|baudenkmal|kulturdenkmal/i],
+  ['bau', /architekt|bauwerk|brücke|turm|\bburg |\bschloss |erbaut|kirchengebäude|hochhaus|tunnel|baudenkmal|kulturdenkmal/i],
   ['lit', /literatur|literarisch|roman\b|erzählung|schriftsteller|autor\b|dichtung|lyrik|comic|theater|drama/i],
   ['tech', /technik|flugzeug|luftschiff|maschine|erfind|ingenieur|kraftwerk|bergwerk|schiffs?typ|schiff \(|u-boot|seilbahn|messgerät|werkstoff|talsperre|bahnstrecke|lokomotive/i],
   ['natur', /physik|chemi|biolog|geolog|mineral|vulkan|naturforsch|genetik/i],

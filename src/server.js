@@ -53,14 +53,18 @@ export function createApp({ db, version, getImage = async () => null, loadContex
       return { status: 'ok' };
     }],
     ['GET', /^\/api\/status$/, () => ({ version, dataCreatedAt: createdAt.get().value })],
-    ['GET', /^\/api\/feed$/, ({ query }) => api.feed(query)],
-    ['GET', /^\/api\/taste$/, () => api.taste()],
+    ['GET', /^\/api\/feed$/, ({ profile, query }) => api.feed(profile(), query)],
+    ['GET', /^\/api\/taste$/, ({ profile }) => api.taste(profile())],
     ['GET', /^\/api\/cards\/(\d+)\/context$/, ({ params }) => api.context(Number(params[0]))],
-    ['POST', /^\/api\/restart$/, () => api.restart()],
-    ['POST', /^\/api\/reset$/, () => api.resetAll()],
-    ['POST', /^\/api\/taste\/reset$/, () => api.resetTaste()],
-    ['POST', /^\/api\/settings$/, ({ body }) => api.updateSettings(body)],
-    ['POST', /^\/api\/cards\/(\d+)$/, ({ body, params }) => api.updateCard(Number(params[0]), body)],
+    ['POST', /^\/api\/restart$/, ({ profile }) => api.restart(profile())],
+    ['POST', /^\/api\/reset$/, ({ profile }) => api.resetAll(profile())],
+    ['POST', /^\/api\/taste\/reset$/, ({ profile }) => api.resetTaste(profile())],
+    ['POST', /^\/api\/settings$/, ({ body, profile }) => api.updateSettings(profile(), body)],
+    ['POST', /^\/api\/cards\/(\d+)$/, ({ body, params, profile }) => api.updateCard(profile(), Number(params[0]), body)],
+    ['GET', /^\/api\/profiles$/, () => api.profiles()],
+    ['POST', /^\/api\/profiles$/, ({ body }) => api.addProfile(body)],
+    ['POST', /^\/api\/profiles\/(\d+)$/, ({ body, params }) => api.renameProfile(Number(params[0]), body)],
+    ['POST', /^\/api\/profiles\/(\d+)\/delete$/, ({ params }) => api.deleteProfile(Number(params[0]))],
   ];
 
   return createServer(async (request, response) => {
@@ -101,6 +105,7 @@ export function createApp({ db, version, getImage = async () => null, loadContex
       const result = await handler({
         params: path.match(pattern).slice(1),
         query: new URLSearchParams(search),
+        profile: () => api.profileOf(request.headers['x-profile']),
         body: method === 'POST' ? await readJson(request) : undefined,
       });
       return result ? sendJson(200, result) : sendJson(404, { error: 'Nicht gefunden' });
