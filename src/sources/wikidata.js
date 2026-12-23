@@ -66,7 +66,8 @@ const NOTABLE = [
   ['geo', 20, ['Q8072', 'Q8514', 'Q34038', 'Q35509', 'Q35666']], // Vulkan, Wüste, Wasserfall, Höhle, Gletscher
   ['geo', 20, ['Q46169']], // Nationalpark
   ['natur', 25, ['Q12089225']], // Mineral
-  ['weltraum', 25, ['Q318', 'Q523']], // Galaxie, Stern
+  // Sternbild, Zwergplanet, Monde, innerer Planet, planetarischer Nebel. Sterne und Galaxien sind dem Dienst zu viele.
+  ['weltraum', 40, ['Q8928', 'Q2199', 'Q61702557', 'Q1972', 'Q2152', 'Q2139', 'Q1086783', 'Q3504248', 'Q13632']],
   ['weltraum', 20, ['Q26529', 'Q40218']], // Raumsonde, Raumschiff
   ['tiere', 40, ['Q55983715']], // Lebewesen mit gemeinsamem Trivialnamen
   ['urzeit', 25, ['Q23038290']], // fossiles Taxon
