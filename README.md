@@ -7,7 +7,9 @@ Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ru
 - Jede vierte Karte ist ein Rätsel, von Hauptstädten über Zahlenreihen bis zum Buchstabensalat
 - „Gefällt mir“ und „Weniger“ steuern die Themen, etwa jede fünfte Karte kommt trotzdem von woanders
 - Nach acht Karten schlägt die App eine Pause vor, der Abstand ist einstellbar
-- Themen: Naturwissenschaften, Technologie, IT, Geographie und Geschichte
+- 31 Kategorien zum An- und Abschalten, von Weltraum und Dinosauriern über Kunst, Musik und Sport bis zu ungelösten Rätseln und Irrtümern
+- Rätselarten einzeln abschaltbar: Logik, Zahlen, Wörter, Flaggen, Länder, „Was war zuerst?“ sowie Kunst, Bücher und Elemente
+- Profile ohne Passwort, jedes mit eigenen Likes, Kategorien und gesehenen Karten
 
 ## Auf Unraid installieren
 
@@ -22,7 +24,7 @@ Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ru
 3. Port und Datenordner sind ausgefüllt. Mit **Apply** starten.
 4. Die App läuft unter `http://<IP-des-Unraid>:8585`.
 
-Die App hat noch keine Anmeldung. Bitte nur im Heimnetz verwenden und den Port nicht im Router freigeben.
+Die App hat noch keine Anmeldung, auch Profile sind nicht geschützt. Bitte nur im Heimnetz verwenden und den Port nicht im Router freigeben.
 
 ## Auf dem Handy installieren
 
@@ -33,13 +35,14 @@ Die App braucht dafür eine HTTPS-Adresse, zum Beispiel über `tailscale serve`.
 | Quelle | Wofür |
 | ------ | ----- |
 | „Schon gewusst?“ der deutschen Wikipedia | Kuriositäten, ab 2008 und laufend neu |
+| Kategorien der Wikipedia wie „Moderne Sage“, „Rekord“ oder „Paradoxon“ | Kurioses, Redewendungen, Psychologie |
 | Exzellente und lesenswerte Artikel, dazu weltweit viel beachtete Themen | Faktenkarten |
 | Ausgewählte Jahrestage der Wikipedia | „Heute vor … Jahren“ |
-| Wikidata | Quiz und Schätzfragen, dazu selbst berechnete Zahlenrätsel |
+| Wikidata, Flaggen und Gemälde aus Wikimedia Commons | Quiz und Schätzfragen, dazu selbst berechnete Zahlen- und Logikrätsel |
 
-Keine KI schreibt oder ändert Texte. Die App kürzt nur an Satzgrenzen und lässt Klammern mit Lautschrift weg. Nennt Wikidata zu einer Frage widersprüchliche Werte, entsteht kein Rätsel daraus. Falsche Karten blendet das Warndreieck dauerhaft aus.
+Keine KI schreibt oder ändert Texte. Die App kürzt nur an Satzgrenzen und lässt Klammern mit Lautschrift weg. Nennt Wikidata zu einer Frage widersprüchliche Werte, entsteht kein Rätsel daraus. Falsche Karten blendet das Warndreieck im eigenen Profil aus.
 
-Der Server prüft alle 15 Minuten den Vorrat und lädt nach. Beim ersten Start dauert es einige Minuten, bis alle Themen gefüllt sind. Likes, Gemerktes und Gesehenes bleiben in der Datenbank auf dem eigenen Server. Nach außen gehen nur Abrufe bei Wikipedia, Wikidata und Wikimedia Commons.
+Der Server prüft alle 15 Minuten den Vorrat und lädt nach. Beim ersten Start dauert es bis zu einer Stunde, bis alle Kategorien gefüllt sind. Likes, Gemerktes und Gesehenes bleiben in der Datenbank auf dem eigenen Server. Nach außen gehen nur Abrufe bei Wikipedia, Wikidata und Wikimedia Commons.
 
 ## Aktualisieren
 

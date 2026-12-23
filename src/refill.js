@@ -1,16 +1,19 @@
-import { PUZZLE_TYPE_SQL, TOPICS, puzzleType } from './feed.js';
-import { topicOfCategories } from './sources/topics.js';
+import { PUZZLE_TYPE_SQL, puzzleType } from './feed.js';
+import { TOPICS, enabledTopics, listProfiles } from './profiles.js';
+import { FILTERED_TOPICS, isUnwanted, topicOfCategories } from './sources/topics.js';
 import { PUZZLE_TYPES, makePuzzle } from './sources/wikidata.js';
-import { BATCH_SIZE } from './sources/wikipedia.js';
+import { BATCH_SIZE, articleUrl } from './sources/wikipedia.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIST_MAX_AGE = 30 * DAY_MS;
 const RUN_EVERY_MS = 15 * 60 * 1000;
 const RUN_SOON_MS = 2 * 60 * 1000;
-const LOW_STOCK = 60;
+const LOW_STOCK = 8; // je Kategorie
 
 const PUZZLES_PER_TYPE = 6;
-const FACT_STOCK = 40; // je Thema
+const FACT_STOCK = 200; // verteilt auf die eingeschalteten Kategorien,
+const MIN_FACT_STOCK = 15; // aber mindestens so viele je Kategorie
+const LISTS_PER_RUN = 5;
 const TEASER_STOCK = 200; // noch ungeprüfte „Schon gewusst?“-Beiträge
 const TEASER_CARDS = 150;
 const BATCHES_PER_RUN = 12;
@@ -21,17 +24,21 @@ const isoDay = (date) =>
 
 /** Hält den Vorrat an ungesehenen Karten aus festen Quellen aufgefüllt. */
 export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => new Date(), random = Math.random }) {
+  const topicLists = [...wikidata.lists, ...wikipedia.lists];
   const readMeta = db.prepare('SELECT value FROM meta WHERE key = ?');
   const writeMeta = db.prepare(
     'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
   );
   const addCandidate = db.prepare(
     `INSERT INTO candidates (key, title, topic, teaser, event_date) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (key) DO UPDATE SET teaser = COALESCE(teaser, excluded.teaser), topic = COALESCE(topic, excluded.topic)`,
+     ON CONFLICT (key) DO UPDATE SET teaser = COALESCE(teaser, excluded.teaser), topic = COALESCE(excluded.topic, topic)`,
   );
   const addCard = db.prepare(
     `INSERT INTO cards (source_key, topic, kind, title, text, puzzle, image_url, credit, license_url, event_date, source_name, source_url)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_key) DO NOTHING`,
+  );
+  const moveCard = db.prepare(
+    "UPDATE cards SET topic = ? WHERE source_url = ? AND kind = 'fact' AND event_date IS NULL",
   );
   const markUsed = db.prepare('UPDATE candidates SET used = 1 WHERE key = ?');
   const count = (sql, ...values) => db.prepare(sql).get(...values).count;
@@ -60,8 +67,11 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
   ).changes;
 
   const saveArticles = (articles) => transaction(() => {
+    const known = new Set(db.prepare("SELECT source_url AS url FROM cards WHERE kind = 'fact'").all().map(({ url }) => url));
     for (const { title, topic = null, teaser = null } of articles) {
       addCandidate.run(`artikel:${title}`, title, topic, teaser, null);
+      // Karten aus früheren Versionen wandern mit, wenn ihr Thema inzwischen genauer ist.
+      if (topic && known.has(articleUrl(title))) moveCard.run(topic, articleUrl(title));
     }
   });
 
@@ -71,16 +81,41 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
     set('lists_at', now().getTime());
   }
 
-  // Eine Liste je Durchgang, das schont den Abfragedienst von Wikidata.
-  async function updateNotable() {
-    for (let index = 0; index < wikidata.notableCount; index++) {
-      if (!isOlderThan(`notable_at_${index}`, LIST_MAX_AGE)) continue;
-      // Schlägt die Abfrage fehl, ist sie erst morgen wieder dran und hält die anderen nicht auf.
-      set(`notable_at_${index}`, now().getTime() - LIST_MAX_AGE + DAY_MS);
-      saveArticles(await wikidata.notableArticles(index));
-      set(`notable_at_${index}`, now().getTime());
-      return;
+  /** Kategorien, die mindestens ein Profil sehen will. */
+  const wantedTopics = () => {
+    const wanted = new Set(listProfiles(db).flatMap(({ id }) => enabledTopics(db, id)));
+    return TOPICS.filter((topic) => wanted.has(topic));
+  };
+
+  const UNSEEN = `FROM cards LEFT JOIN card_states ON card_id = id AND profile_id = ?
+    WHERE seen_at IS NULL AND COALESCE(reported, 0) = 0`;
+
+  /** Ungesehene Faktenkarten einer Kategorie. Es zählt das Profil, dem am wenigsten bleibt. */
+  const factStock = (topic) => Math.min(...listProfiles(db)
+    .filter(({ id }) => enabledTopics(db, id).includes(topic))
+    .map(({ id }) => count(`SELECT COUNT(*) AS count ${UNSEEN} AND kind = 'fact' AND topic = ?`, id, topic)));
+
+  const isPending = ({ id, topic }) => wantedTopics().includes(topic) && isOlderThan(`list_at_${id}`, LIST_MAX_AGE);
+
+  // Nur wenige Listen je Durchgang, das schont die Dienste. Zuerst, wo am wenigsten vorgemerkt ist.
+  async function updateTopicLists() {
+    const open = new Map(db.prepare(
+      'SELECT topic, COUNT(*) AS count FROM candidates WHERE used = 0 AND topic IS NOT NULL GROUP BY topic',
+    ).all().map(({ topic, count: size }) => [topic, size]));
+    const pending = topicLists.filter(isPending).sort((a, b) => (open.get(a.topic) ?? 0) - (open.get(b.topic) ?? 0));
+    let failure;
+    for (const { id, topic, load } of pending.slice(0, LISTS_PER_RUN)) {
+      try {
+        const titles = await load();
+        saveArticles(titles.map((title) => ({ title, topic })));
+        set(`list_at_${id}`, now().getTime());
+      } catch (error) {
+        // Erst morgen wieder, damit eine kaputte Liste die anderen nicht aufhält.
+        set(`list_at_${id}`, now().getTime() - LIST_MAX_AGE + DAY_MS);
+        failure = error;
+      }
     }
+    if (failure) throw failure;
   }
 
   async function updateTeasers() {
@@ -141,18 +176,20 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
   function makePuzzles() {
     const facts = JSON.parse(get('facts') ?? '{}');
     // Der Vorrat gilt je Rätselart, sonst verdrängt eine häufige Art die anderen.
-    const stock = new Map(db.prepare(
-      `SELECT ${PUZZLE_TYPE_SQL} AS type, COUNT(*) AS count FROM cards
-       WHERE kind <> 'fact' AND seen_at IS NULL AND reported = 0 GROUP BY type`,
-    ).all().map((row) => [row.type, row.count]));
+    // Bei mehreren Profilen zählt das mit den wenigsten ungesehenen.
+    const perProfile = listProfiles(db).map(({ id }) => new Map(db.prepare(
+      `SELECT ${PUZZLE_TYPE_SQL} AS type, COUNT(*) AS count ${UNSEEN} AND kind <> 'fact' GROUP BY type`,
+    ).all(id).map((row) => [row.type, row.count])));
+    const stock = new Map();
     transaction(() => {
       for (const type of PUZZLE_TYPES) {
         for (let attempt = 0; attempt < 40; attempt++) {
           const puzzle = makePuzzle(type, facts, random);
           if (!puzzle) continue;
           const key = puzzleType(puzzle.sourceKey);
-          if ((stock.get(key) ?? 0) >= PUZZLES_PER_TYPE) break;
-          stock.set(key, (stock.get(key) ?? 0) + saveCard(puzzle));
+          if (!stock.has(key)) stock.set(key, Math.min(...perProfile.map((counts) => counts.get(key) ?? 0)));
+          if (stock.get(key) >= PUZZLES_PER_TYPE) break;
+          stock.set(key, stock.get(key) + saveCard(puzzle));
         }
       }
     });
@@ -165,7 +202,8 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
       for (const candidate of candidates) {
         markUsed.run(candidate.key);
         const article = articles.get(candidate.title);
-        const topic = article && (candidate.topic ?? topicOfCategories(article.categories));
+        if (!article || (FILTERED_TOPICS.includes(candidate.topic) && isUnwanted(article.categories))) continue;
+        const topic = candidate.topic ?? topicOfCategories(article.categories);
         if (!topic) continue;
         saveCard({
           ...article,
@@ -188,11 +226,11 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
     await makeCards(openCandidates('substr(event_date, 6) IN (?, ?)', isoDay(today).slice(5), isoDay(tomorrow).slice(5)));
 
     let batches = 0;
-    const unseen = "FROM cards WHERE kind = 'fact' AND seen_at IS NULL AND reported = 0";
     // Erst je Thema eine Ladung, damit schon nach kurzer Zeit alles vertreten ist.
     for (let round = 0; batches < BATCHES_PER_RUN && round < BATCHES_PER_RUN; round++) {
       const before = batches;
-      const teaserCards = count(`SELECT COUNT(*) AS count ${unseen} AND title LIKE '%.'`);
+      const teaserCards = Math.min(...listProfiles(db).map(({ id }) =>
+        count(`SELECT COUNT(*) AS count ${UNSEEN} AND kind = 'fact' AND title LIKE '%.'`, id)));
       if (teaserCards < TEASER_CARDS) {
         const teasers = openCandidates('topic IS NULL AND event_date IS NULL');
         if (teasers.length) {
@@ -201,9 +239,10 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
         }
       }
       // Das knappste Thema zuerst, falls die Quelle mittendrin drosselt.
-      const stock = TOPICS.map((topic) => [topic, count(`SELECT COUNT(*) AS count ${unseen} AND topic = ?`, topic)]);
+      const topics = wantedTopics();
+      const stock = topics.map((topic) => [topic, factStock(topic)]);
       for (const [topic, cards] of stock.sort((a, b) => a[1] - b[1])) {
-        if (cards >= FACT_STOCK) continue;
+        if (batches >= BATCHES_PER_RUN || cards >= Math.max(MIN_FACT_STOCK, FACT_STOCK / topics.length)) continue;
         const articles = openCandidates('topic = ? AND event_date IS NULL', topic);
         if (!articles.length) continue;
         await makeCards(articles);
@@ -214,6 +253,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
   }
 
   let running = null;
+  let repeat = false;
 
   async function runOnce() {
     const steps = {
@@ -224,7 +264,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
       'Schon gewusst?': updateTeasers,
       Karten: makeFactCards,
       Artikellisten: updateLists,
-      'Themen aus Wikidata': updateNotable,
+      Themenlisten: updateTopicLists,
       'weitere Karten': makeFactCards,
       Bilder: afterRun ?? (() => {}),
     };
@@ -236,16 +276,26 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
         console.error(`Nachschub „${name}“ fehlgeschlagen: ${error.message}`);
       }
     }
-    const unseen = count('SELECT COUNT(*) AS count FROM cards WHERE seen_at IS NULL AND reported = 0');
-    console.log(`Nachschub fertig: ${unseen} ungesehene Karten auf Vorrat`);
+    console.log(`Nachschub fertig: ${count('SELECT COUNT(*) AS count FROM cards')} Karten insgesamt`);
   }
 
   const run = () => {
-    running ??= runOnce().finally(() => {
+    // Ändert sich die Auswahl mittendrin, folgt gleich noch ein Durchgang.
+    repeat = running !== null;
+    running ??= (async () => {
+      do {
+        repeat = false;
+        await runOnce();
+      } while (repeat);
+    })().finally(() => {
       running = null;
     });
     return running;
   };
+
+  // Knapp ist eine Kategorie nur, solange ihre Quellen noch etwas hergeben.
+  const isLow = (topic) => factStock(topic) < LOW_STOCK && (topicLists.some((list) => list.topic === topic && isPending(list))
+    || count('SELECT COUNT(*) AS count FROM candidates WHERE used = 0 AND topic = ?', topic) > 0);
 
   return {
     run,
@@ -256,8 +306,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
       const loop = async () => {
         await run();
         if (stopped) return;
-        const facts = count("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact' AND seen_at IS NULL AND reported = 0");
-        timer = setTimeout(loop, facts < LOW_STOCK ? RUN_SOON_MS : RUN_EVERY_MS);
+        timer = setTimeout(loop, wantedTopics().some(isLow) ? RUN_SOON_MS : RUN_EVERY_MS);
       };
       loop();
       return () => {

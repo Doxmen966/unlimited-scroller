@@ -1,11 +1,12 @@
 import { htmlToText, sentences, shorten } from './text.js';
-import { topicOfHeading } from './topics.js';
+import { CATEGORIES, topicOfHeading } from './topics.js';
 
 const SITE = 'https://de.wikipedia.org';
 const API = `${SITE}/w/api.php`;
 const FEED_API = 'https://api.wikimedia.org/feed/v1/wikipedia/de';
 const LICENSE = 'CC BY-SA 4.0';
 export const BATCH_SIZE = 20;
+const IMAGES_PER_REQUEST = 50; // Obergrenze der Schnittstelle
 
 export const articleUrl = (title) => `${SITE}/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}`;
 const sourceName = (title) => `Wikipedia, „${title}“, ${LICENSE}, gekürzt`;
@@ -69,6 +70,7 @@ function imageOf(info) {
   const licenseName = /public domain|^pd/i.test(license) ? 'gemeinfrei' : license;
   return {
     imageUrl: info.thumburl.split('?')[0],
+    isFree,
     credit: `${name}, ${licenseName}`,
     licenseUrl: (isFree ? info.descriptionurl : meta.LicenseUrl) || info.descriptionurl,
   };
@@ -107,8 +109,16 @@ const query = (parameters) =>
   `${API}?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...parameters })}`;
 
 export function createWikipedia(http) {
+  /** Bildadresse und Nachweis zu Dateinamen. Fehlt eine Datei, ist ihre Lizenz ungeeignet. */
   async function images(files) {
-    if (!files.length) return new Map();
+    const found = new Map();
+    for (let start = 0; start < files.length; start += IMAGES_PER_REQUEST) {
+      for (const entry of await imageInfo(files.slice(start, start + IMAGES_PER_REQUEST))) found.set(...entry);
+    }
+    return found;
+  }
+
+  async function imageInfo(files) {
     const result = await http.json(query({
       prop: 'imageinfo',
       iiprop: 'url|extmetadata|mime|size',
@@ -116,11 +126,32 @@ export function createWikipedia(http) {
       iiextmetadatafilter: 'LicenseShortName|LicenseUrl|Artist|Attribution',
       titles: files.map((file) => `Datei:${file}`).join('|'),
     }));
-    return new Map((result.query?.pages ?? []).map((page) =>
-      [page.title.replace(/^[^:]+:/, ''), imageOf(page.imageinfo?.[0])]));
+    return (result.query?.pages ?? []).map((page) =>
+      [page.title.replace(/^[^:]+:/, ''), imageOf(page.imageinfo?.[0])]);
+  }
+
+  /** Alle Artikel, die direkt in einer der Kategorien stehen. */
+  async function inCategories(names) {
+    const titles = new Set();
+    for (const name of names) {
+      const result = await http.json(query({
+        list: 'categorymembers', cmtitle: `Kategorie:${name}`, cmnamespace: '0', cmlimit: '500', cmprop: 'title',
+      }));
+      for (const { title } of result.query?.categorymembers ?? []) {
+        // Der gleichnamige Artikel erklärt nur den Begriff, Listen ergeben keine Karte.
+        if (title !== name && !title.startsWith('Liste ')) titles.add(title);
+      }
+    }
+    return [...titles];
   }
 
   return {
+    images,
+
+    lists: CATEGORIES.map(([topic, names]) => ({
+      id: `kategorie:${topic}`, topic, load: () => inCategories(names),
+    })),
+
     async awardedArticles() {
       const lists = [];
       for (const page of ['Exzellente', 'Lesenswerte']) {

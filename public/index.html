@@ -19,8 +19,12 @@
   <dialog id="taste" aria-labelledby="taste-title">
     <div>
       <h2 id="taste-title">Dein Geschmack</h2>
-      <p>„Gefällt mir“ bringt mehr Karten aus einem Thema, „Weniger“ bremst es. Ganz verschwindet keins.</p>
+      <p class="who"><span>Profil: <b id="profile-name"></b></span><button id="switch" type="button">Wechseln oder anlegen</button></p>
+      <p>Tippe auf eine Gruppe und wähle, was du sehen willst. „Gefällt mir“ und „Weniger“ auf den Karten steuern die Mischung.</p>
       <div id="bars"></div>
+      <h3>Rätsel</h3>
+      <div id="puzzles"></div>
+      <p class="small">Rätsel kommen nur aus Kategorien, die eingeschaltet sind. Logik und Zahlenreihen gehören zu „Mathematik und Logik“.</p>
       <h3>Gemerkt</h3>
       <div id="saved"></div>
       <details>
@@ -42,7 +46,24 @@
         <button id="restart" type="button">Von vorne anfangen</button>
         <button id="reset-all" type="button">Alles zurücksetzen</button>
       </div>
-      <p class="small">„Von vorne anfangen“ mischt gesehene Karten wieder ein. Bewertungen und Gemerktes bleiben. „Alles zurücksetzen“ löscht auch diese, holt gemeldete Karten zurück und stellt den Pausenabstand auf 8.</p>
+      <p class="small">„Von vorne anfangen“ mischt gesehene Karten wieder ein. Bewertungen und Gemerktes bleiben. „Alles zurücksetzen“ löscht im Profil auch diese, holt gemeldete Karten zurück, stellt den Pausenabstand auf 8 und schaltet alle Kategorien und Rätsel ein.</p>
+    </div>
+  </dialog>
+  <dialog id="profiles" aria-labelledby="profiles-title">
+    <div>
+      <h2 id="profiles-title">Wer liest?</h2>
+      <p>Jedes Profil hat eigene Likes, Kategorien und gesehene Karten. Dieses Gerät merkt sich deine Wahl.</p>
+      <div id="profile-list"></div>
+      <form id="add-profile">
+        <h3><label for="new-name">Neues Profil</label></h3>
+        <div class="field"><input id="new-name" maxlength="30" autocomplete="off" required placeholder="Name"><button>Anlegen</button></div>
+      </form>
+      <details id="edit-profile">
+        <summary>Mein Profil bearbeiten</summary>
+        <form class="field"><input id="edit-name" maxlength="30" autocomplete="off" required aria-label="Name"><button>Umbenennen</button></form>
+        <button id="delete-profile" type="button">Profil löschen</button>
+      </details>
+      <p id="profile-error" role="alert"></p>
     </div>
   </dialog>
   <script type="module" src="/app.js"></script>

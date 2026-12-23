@@ -19,10 +19,11 @@ export function imageType(bytes) {
 
 // Gesehene Bilder werden nach einem Monat gelöscht, gemerkte bleiben. Wird ein
 // gelöschtes Bild doch noch einmal gebraucht, lädt die App es neu.
-const EXPIRED = `SELECT id FROM cards WHERE saved = 0
-  AND (reported = 1 OR seen_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days'))`;
-const UPCOMING = `SELECT id FROM cards
-  WHERE image_url IS NOT NULL AND seen_at IS NULL AND reported = 0 ORDER BY RANDOM()`;
+const EXPIRED = `SELECT card_id AS id FROM card_states GROUP BY card_id
+  HAVING MAX(saved) = 0 AND MAX(seen_at) < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')`;
+// Vorab nur, was noch niemand gesehen hat. Alles andere lädt bei Bedarf.
+const UPCOMING = `SELECT id FROM cards WHERE image_url IS NOT NULL
+  AND id NOT IN (SELECT card_id FROM card_states WHERE seen_at IS NOT NULL OR reported = 1) ORDER BY RANDOM()`;
 
 /** Lädt Kartenbilder nacheinander und legt sie im Datenordner ab. */
 export function createImages({ db, dataDir, fetchBytes, pauseMs = PAUSE_MS }) {

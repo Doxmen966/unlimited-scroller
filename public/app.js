@@ -1,10 +1,5 @@
-const TOPICS = {
-  natur: 'Naturwissenschaften',
-  tech: 'Technologie',
-  it: 'IT',
-  geo: 'Geographie',
-  gesch: 'Geschichte',
-};
+import { PUZZLE_KINDS, TOPICS } from './topics.js';
+
 const AHEAD = 4;
 const RETRY_MS = 15_000;
 const HEART = 'M12 20.5C5 15.5 2.5 12 2.5 8.4A4.9 4.9 0 0 1 12 6.6a4.9 4.9 0 0 1 9.5 1.8c0 3.6-2.5 7.1-9.5 12.1z';
@@ -12,6 +7,9 @@ const HEART = 'M12 20.5C5 15.5 2.5 12 2.5 8.4A4.9 4.9 0 0 1 12 6.6a4.9 4.9 0 0 1
 const $ = (selector, root = document) => root.querySelector(selector);
 const feed = $('#feed');
 const dialog = $('#taste');
+const profileDialog = $('#profiles');
+
+let profile = null; // { id, name }
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 const number = (value, puzzle) => {
@@ -20,13 +18,14 @@ const number = (value, puzzle) => {
 };
 
 async function api(path, body) {
-  const response = await fetch(path, body && {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { ...(profile && { 'X-Profile': profile.id }), ...(body && { 'Content-Type': 'application/json' }) },
+    body: body && JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`${path}: Status ${response.status}`);
-  return response.json();
+  if (response.ok) return response.json();
+  const { error } = await response.json().catch(() => ({}));
+  throw Object.assign(new Error(`${path}: ${error ?? `Status ${response.status}`}`), { status: response.status, reason: error });
 }
 
 const report = (error) => console.error(error);
@@ -36,14 +35,6 @@ const report = (error) => console.error(error);
 const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 const link = (url, text) =>
   `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(text)}</a>`;
-
-const TOPIC_ICONS = {
-  natur: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8',
-  tech: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1',
-  it: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15',
-  geo: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z',
-  gesch: 'M4 9.5L12 4l8 5.5zM6 10v8M10 10v8M14 10v8M18 10v8M3.5 20.5h17',
-};
 
 function dateHtml({ eventDate }) {
   if (!eventDate) return '';
@@ -59,7 +50,7 @@ function dateHtml({ eventDate }) {
 }
 
 const topicHtml = (card) => `<p class="topic">
-  <span class="badge ${card.topic}">${icon(TOPIC_ICONS[card.topic])}${TOPICS[card.topic]}</span>
+  <span class="badge ${card.topic}">${icon(TOPICS[card.topic].icon)}${TOPICS[card.topic].name}</span>
   ${card.kind === 'fact' ? '' : '<span class="kind">Rätsel</span>'}</p>`;
 
 function puzzleHtml({ kind, puzzle }) {
@@ -78,7 +69,7 @@ function puzzleHtml({ kind, puzzle }) {
 
 function cardHtml(card) {
   const picture = card.image
-    ? `<div class="picture"><img src="${card.image}" alt="" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
+    ? `<div class="picture"><img src="${card.image}" alt="${card.kind === 'fact' ? '' : 'Bild zum Rätsel'}" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
     : '';
   const source = card.sourceUrl ? `<p class="source">Quelle: ${link(card.sourceUrl, card.sourceName)}</p>` : '';
   const context = card.hasContext
@@ -89,11 +80,11 @@ function cardHtml(card) {
     : '';
   const body = card.kind === 'fact'
     ? text
-    : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}</div>`;
+    : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}${credit}</div>`;
   return `${picture}<div class="content">
     ${topicHtml(card)}${dateHtml(card)}
     <h2${card.title.length > 75 ? ' class="long"' : ''}>${escape(card.title)}</h2>
-    ${body}${credit}
+    ${body}${card.kind === 'fact' ? credit : ''}
     <div class="actions">
       <button type="button" data-action="like" aria-pressed="${card.opinion === 'like'}">${icon(HEART)}Gefällt mir</button>
       <button type="button" data-action="save" aria-pressed="${card.saved}">${icon('M6 3h12v18l-6-4.5L6 21z')}Merken</button>
@@ -108,6 +99,9 @@ const REST_HTML = `<div class="content"><h2>Kurz aufschauen?</h2><p class="text 
   <button type="button" class="solid" data-next>Weiter</button></div>`;
 const EMPTY_HTML = `<div class="content"><h2>Nachschub ist unterwegs</h2>
   <p class="text">Der Server holt gerade neue Karten. Sie erscheinen hier von selbst.</p></div>`;
+const BROKEN_HTML = `<div class="content"><h2>Bild nicht geladen</h2>
+  <p class="text">Ohne Bild lässt sich dieses Rätsel nicht lösen.</p>
+  <button type="button" class="solid" data-next>Weiter</button></div>`;
 const OFFLINE_HTML = `<div class="content"><h2>Keine Verbindung zum Server</h2>
   <p class="text">Prüfe, ob du im Heimnetz oder über Tailscale verbunden bist. Die App versucht es von selbst weiter.</p></div>`;
 
@@ -123,6 +117,7 @@ function createElement(item) {
       image.parentElement.classList.toggle('whole', ratio < 0.6 || ratio > 2.4);
     });
     image?.addEventListener('error', () => {
+      if (card.kind !== 'fact') return replaceBroken(item);
       image.parentElement.remove();
       $('.credit', element)?.remove();
       element.classList.add('no-picture');
@@ -133,6 +128,18 @@ function createElement(item) {
   }
   item.element = element;
   return element;
+}
+
+// Ohne sein Bild ist ein Bilderrätsel nicht lösbar.
+function replaceBroken(item) {
+  const index = items.indexOf(item);
+  if (index > current) {
+    items.splice(index, 1);
+    item.element.remove();
+    return;
+  }
+  item.element.className = 'card notice no-picture';
+  item.element.innerHTML = BROKEN_HTML;
 }
 
 /* ---------- Nachschub ---------- */
@@ -383,7 +390,7 @@ feed.addEventListener('input', ({ target }) => {
   $('.value', element).textContent = number(Number(target.value), card.puzzle);
 });
 addEventListener('keydown', (event) => {
-  if (dialog.open || event.target.matches('input, select')) return;
+  if (dialog.open || profileDialog.open || event.target.matches('input, select')) return;
   const step = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
   if (!step) return;
   if (event.target.closest?.('summary, dialog')) return;
@@ -397,21 +404,43 @@ addEventListener('keydown', (event) => {
 
 /* ---------- Dein Geschmack ---------- */
 
+const percent = (share) => `${Math.round(share * 100)} Prozent`;
+
+function groupHtml([group, topics], enabled, weights, open) {
+  const total = enabled.reduce((sum, topic) => sum + weights[topic], 0);
+  const on = topics.filter((topic) => enabled.includes(topic));
+  // Die letzte Kategorie bleibt an, sonst wäre der Feed leer.
+  const locked = on.length === enabled.length;
+  const rows = topics.map((topic) => {
+    const checked = on.includes(topic);
+    const bar = checked ? `<i class="${topic}" role="img" aria-label="${percent(weights[topic] / total)}"></i>` : '<small>ausgeblendet</small>';
+    return `<div class="bar"><label><input type="checkbox" data-topic="${topic}"${checked ? ' checked' : ''}${checked && enabled.length === 1 ? ' disabled' : ''}>${TOPICS[topic].name}</label><span>${bar}</span></div>`;
+  });
+  return `<details class="group" data-group="${group}"${open ? ' open' : ''}>
+    <summary>${group}<small>${on.length} von ${topics.length} an</small></summary>
+    <button type="button" data-all="${on.length < topics.length}"${on.length === topics.length && locked ? ' disabled' : ''}>${on.length < topics.length ? 'Alle einschalten' : 'Alle ausschalten'}</button>
+    ${rows.join('')}</details>`;
+}
+
 async function showTaste() {
-  const { weights, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
-  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-  const max = Math.max(...Object.values(weights));
-  $('#bars').innerHTML = Object.entries(TOPICS).map(([topic, name]) =>
-    `<div class="bar"><span>${name}</span><span><i class="${topic}" role="img" aria-label="${Math.round(weights[topic] / total * 100)} Prozent"></i></span></div>`).join('');
-  for (const [topic, weight] of Object.entries(weights)) {
-    $(`#bars .${topic}`).style.width = `${weight / max * 100}%`;
+  const { weights, disabledTopics, disabledPuzzles, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
+  const enabled = Object.keys(TOPICS).filter((topic) => !disabledTopics.includes(topic));
+  const max = Math.max(...enabled.map((topic) => weights[topic]));
+  const open = [...document.querySelectorAll('#bars [open]')].map((details) => details.dataset.group);
+  const groups = Object.entries(Object.groupBy(Object.keys(TOPICS), (topic) => TOPICS[topic].group));
+  $('#bars').innerHTML = groups.map((entry) => groupHtml(entry, enabled, weights, open.includes(entry[0]))).join('');
+  for (const topic of enabled) {
+    $(`#bars .${topic}`).style.width = `${weights[topic] / max * 100}%`;
   }
+  $('#puzzles').innerHTML = Object.entries(PUZZLE_KINDS).map(([kind, { name }]) =>
+    `<label><input type="checkbox" data-puzzle="${kind}"${disabledPuzzles.includes(kind) ? '' : ' checked'}>${name}</label>`).join('');
   const list = (cards) => `<ul>${cards.map(({ title, sourceUrl }) =>
     `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`;
   $('#saved').innerHTML = saved.length ? list(saved) : '<p>Noch nichts gemerkt.</p>';
   $('#recent').innerHTML = recent.length ? list(recent) : '<p>Noch nichts gesehen.</p>';
   $('#rest').value = rest;
   $('#stock').textContent = `Ungesehene Karten auf Vorrat: ${unseen.toLocaleString('de-DE')}`;
+  $('#profile-name').textContent = profile.name;
   if (!dialog.open) dialog.showModal();
 }
 
@@ -419,6 +448,35 @@ $('#open').addEventListener('click', () => showTaste().catch(report));
 $('#close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', ({ target }) => {
   if (target === dialog) dialog.close();
+});
+const unchecked = (name) => [...document.querySelectorAll(`[data-${name}]:not(:checked)`)].map((box) => box.dataset[name]);
+
+async function saveTopics(focus) {
+  try {
+    await api('/api/settings', { disabledTopics: unchecked('topic') });
+    reroll();
+  } catch (error) {
+    report(error);
+  }
+  await showTaste().catch(report); // Zeigt nach einem Fehler wieder den gespeicherten Stand.
+  $(focus)?.focus();
+}
+
+$('#bars').addEventListener('change', ({ target }) => saveTopics(`[data-topic=${target.dataset.topic}]`));
+$('#bars').addEventListener('click', ({ target }) => {
+  if (!('all' in target.dataset)) return;
+  const group = target.closest('details');
+  for (const box of group.querySelectorAll('[data-topic]')) box.checked = target.dataset.all === 'true';
+  saveTopics(`[data-group="${group.dataset.group}"] button`);
+});
+$('#puzzles').addEventListener('change', async ({ target }) => {
+  try {
+    await api('/api/settings', { disabledPuzzles: unchecked('puzzle') });
+    reroll();
+  } catch (error) {
+    target.checked = !target.checked;
+    report(error);
+  }
 });
 $('#rest').addEventListener('change', async ({ target }) => {
   try {
@@ -429,26 +487,24 @@ $('#rest').addEventListener('change', async ({ target }) => {
     report(error);
   }
 });
-// Beide Knöpfe lassen sich nicht rückgängig machen, daher erst nach einem zweiten Tipp.
-for (const [id, path] of [['#restart', '/api/restart'], ['#reset-all', '/api/reset']]) {
-  const button = $(id);
+// Lässt sich nicht rückgängig machen, daher erst nach einem zweiten Tipp.
+function confirmTwice(button, host, action) {
   const label = button.textContent;
-  button.addEventListener('click', async () => {
-    if (!button.dataset.sure) {
-      button.dataset.sure = 'true';
-      button.textContent = 'Wirklich? Noch einmal tippen';
-      return;
-    }
-    try {
-      await api(path, {});
-      location.reload();
-    } catch (error) {
-      report(error);
-    }
-  });
-  dialog.addEventListener('close', () => {
+  const calm = () => {
     delete button.dataset.sure;
     button.textContent = label;
+  };
+  button.addEventListener('click', () => {
+    if (button.dataset.sure) return action().catch(report);
+    button.dataset.sure = 'true';
+    button.textContent = 'Wirklich? Noch einmal tippen';
+  });
+  host.addEventListener('close', calm);
+}
+for (const [id, path] of [['#restart', '/api/restart'], ['#reset-all', '/api/reset']]) {
+  confirmTwice($(id), dialog, async () => {
+    await api(path, {});
+    location.reload();
   });
 }
 $('#reset').addEventListener('click', async () => {
@@ -466,9 +522,93 @@ $('#reset').addEventListener('click', async () => {
   }
 });
 
-try {
-  restEvery = (await api('/api/taste')).restEvery;
-} catch (error) {
-  report(error);
+/* ---------- Profile ---------- */
+
+function useProfile(id) {
+  localStorage.setItem('profile', id);
+  location.reload();
 }
-fill();
+
+function chooseProfile(profiles) {
+  $('#profile-list').innerHTML = profiles.map(({ id, name }) =>
+    `<button type="button" data-profile="${id}" aria-current="${id === profile?.id}">${escape(name)}</button>`).join('');
+  $('#edit-profile').hidden = !profile;
+  $('#edit-name').value = profile?.name ?? '';
+  $('#delete-profile').hidden = profiles.length === 1;
+  $('#profile-error').textContent = '';
+  if (!profileDialog.open) profileDialog.showModal();
+}
+
+/** Fehler wie ein vergebener Name gehören in den Dialog. */
+async function tryProfile(work) {
+  try {
+    await work();
+  } catch (error) {
+    $('#profile-error').textContent = error.reason ?? 'Der Server ist gerade nicht erreichbar.';
+    if (!error.reason) report(error);
+  }
+}
+
+$('#switch').addEventListener('click', async () => {
+  try {
+    const { profiles } = await api('/api/profiles');
+    dialog.close();
+    chooseProfile(profiles);
+  } catch (error) {
+    report(error);
+  }
+});
+$('#profile-list').addEventListener('click', ({ target }) => {
+  const { profile: id } = target.dataset;
+  if (!id) return;
+  if (Number(id) === profile?.id) profileDialog.close();
+  else useProfile(id);
+});
+$('#add-profile').addEventListener('submit', (event) => {
+  event.preventDefault();
+  tryProfile(async () => useProfile((await api('/api/profiles', { name: $('#new-name').value })).id));
+});
+$('#edit-profile form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  tryProfile(async () => {
+    await api(`/api/profiles/${profile.id}`, { name: $('#edit-name').value });
+    location.reload();
+  });
+});
+confirmTwice($('#delete-profile'), profileDialog, () => tryProfile(async () => {
+  await api(`/api/profiles/${profile.id}/delete`, {});
+  localStorage.removeItem('profile');
+  location.reload();
+}));
+profileDialog.addEventListener('click', ({ target }) => {
+  if (target === profileDialog && profile) profileDialog.close();
+});
+// Ohne Profil gibt es keinen Feed, also bleibt die Auswahl offen.
+profileDialog.addEventListener('cancel', (event) => {
+  if (!profile) event.preventDefault();
+});
+// Der Browser lässt sich davon nur einmal aufhalten.
+profileDialog.addEventListener('close', () => {
+  if (!profile) profileDialog.showModal();
+});
+
+async function start() {
+  try {
+    const { profiles } = await api('/api/profiles');
+    const stored = Number(localStorage.getItem('profile'));
+    profile = profiles.length === 1 ? profiles[0] : profiles.find(({ id }) => id === stored) ?? null;
+    if (!profile) {
+      $('#open').hidden = true;
+      return chooseProfile(profiles);
+    }
+    localStorage.setItem('profile', profile.id);
+    restEvery = (await api('/api/taste')).restEvery;
+  } catch (error) {
+    report(error);
+    if (!items.length) append({ notice: 'offline' });
+    setTimeout(start, RETRY_MS);
+    return;
+  }
+  fill();
+}
+start();

@@ -51,16 +51,95 @@ const migrations = [
 
   // Nachgeladener Hintergrundtext, damit er beim zweiten Öffnen sofort da ist.
   `ALTER TABLE cards ADD COLUMN context TEXT;`,
+
+  // Neue Kategorien sollen ohne Umbau möglich sein, daher fällt die feste Themenliste weg.
+  // SQLite kann eine Bedingung nicht entfernen, also die Tabelle neu anlegen.
+  `CREATE TABLE cards_new (
+     id INTEGER PRIMARY KEY,
+     source_key TEXT NOT NULL UNIQUE,
+     topic TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('fact', 'quiz', 'guess', 'bits')),
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     puzzle TEXT,
+     image_url TEXT,
+     credit TEXT,
+     license_url TEXT,
+     event_date TEXT,
+     source_name TEXT,
+     source_url TEXT,
+     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+     seen_at TEXT,
+     opinion TEXT CHECK (opinion IN ('like', 'less')),
+     saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1)),
+     reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
+     context TEXT,
+     CHECK (kind = 'bits' OR (source_name IS NOT NULL AND source_url IS NOT NULL))
+   ) STRICT;
+   INSERT INTO cards_new (id, source_key, topic, kind, title, text, puzzle, image_url, credit, license_url,
+     event_date, source_name, source_url, added_at, seen_at, opinion, saved, reported, context)
+   SELECT id, source_key, topic, kind, title, text, puzzle, image_url, credit, license_url,
+     event_date, source_name, source_url, added_at, seen_at, opinion, saved, reported, context FROM cards;
+   DROP TABLE cards;
+   ALTER TABLE cards_new RENAME TO cards;
+   CREATE INDEX cards_unseen ON cards (topic, kind) WHERE seen_at IS NULL AND reported = 0;`,
+
+  // Viele neue Kategorien: Alle Listen neu laden, damit sich die Themen feiner verteilen,
+  // und Beiträge noch einmal prüfen, die bisher zu keiner Kategorie passten.
+  `DELETE FROM meta WHERE key = 'lists_at' OR key GLOB 'notable_at_*';
+   UPDATE cards SET topic = 'mathe' WHERE source_key GLOB 'wikidata:sequence:*';
+   UPDATE cards SET topic = 'weltraum' WHERE source_key GLOB 'wikidata:launch:*' OR source_key GLOB 'wikidata:launches:*';
+   UPDATE candidates SET used = 0 WHERE topic IS NULL AND event_date IS NULL
+     AND teaser NOT IN (SELECT title FROM cards);`,
+
+  // Profile: Gesehenes, Bewertungen und Einstellungen gehören jetzt einer Person.
+  // Was bisher gespeichert war, übernimmt das erste Profil.
+  `CREATE TABLE profiles (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     name TEXT NOT NULL COLLATE NOCASE UNIQUE
+   ) STRICT;
+   INSERT INTO profiles (name) VALUES ('Profil 1');
+
+   CREATE TABLE profile_settings (
+     profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+     key TEXT NOT NULL,
+     value TEXT NOT NULL,
+     PRIMARY KEY (profile_id, key)
+   ) STRICT, WITHOUT ROWID;
+   INSERT INTO profile_settings (profile_id, key, value)
+   SELECT 1, key, value FROM meta WHERE key IN ('rest_every', 'disabled_topics', 'disabled_puzzles');
+   DELETE FROM meta WHERE key IN ('rest_every', 'disabled_topics', 'disabled_puzzles');
+
+   CREATE TABLE card_states (
+     profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+     card_id INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+     seen_at TEXT,
+     opinion TEXT CHECK (opinion IN ('like', 'less')),
+     saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1)),
+     reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
+     PRIMARY KEY (profile_id, card_id)
+   ) STRICT, WITHOUT ROWID;
+   INSERT INTO card_states (profile_id, card_id, seen_at, opinion, saved, reported)
+   SELECT 1, id, seen_at, opinion, saved, reported FROM cards
+   WHERE seen_at IS NOT NULL OR opinion IS NOT NULL OR saved = 1 OR reported = 1;
+   CREATE INDEX card_states_card ON card_states (card_id);
+
+   DROP INDEX cards_unseen;
+   ALTER TABLE cards DROP COLUMN seen_at;
+   ALTER TABLE cards DROP COLUMN opinion;
+   ALTER TABLE cards DROP COLUMN saved;
+   ALTER TABLE cards DROP COLUMN reported;
+   CREATE INDEX cards_topic ON cards (topic, kind);`,
 ];
 
-export function openDatabase(dataDir) {
+export function openDatabase(dataDir, version = migrations.length) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, 'scroller.db'));
   try {
     // Bewusst kein WAL: Unraid legt appdata oft über ein FUSE-Dateisystem ab,
     // auf dem der gemeinsame WAL-Speicher unzuverlässig ist.
     db.exec('PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;');
-    migrate(db);
+    migrate(db, version);
   } catch (error) {
     db.close();
     throw error;
@@ -68,14 +147,14 @@ export function openDatabase(dataDir) {
   return db;
 }
 
-function migrate(db) {
+function migrate(db, target) {
   const { user_version: current } = db.prepare('PRAGMA user_version').get();
   if (current > migrations.length) {
     throw new Error(
       `Die Daten stammen aus einer neueren App-Version (Schema ${current}, bekannt bis ${migrations.length}).`,
     );
   }
-  for (let version = current; version < migrations.length; version++) {
+  for (let version = current; version < target; version++) {
     db.exec('BEGIN');
     try {
       db.exec(migrations[version]);

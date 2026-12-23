@@ -1,7 +1,9 @@
+import { PUZZLE_KINDS } from '../public/topics.js';
 import { pickCards, topicWeights } from './feed.js';
+import { TOPICS, disabledPuzzles, disabledTopics, listProfiles, restEvery, saveSetting } from './profiles.js';
 
 const REST_CHOICES = [0, 5, 8, 15];
-const DEFAULT_REST = 8;
+const MAX_NAME = 30;
 
 export class BadRequest extends Error {}
 
@@ -38,28 +40,68 @@ const integer = (value, { min, max, fallback }) => {
   return Math.min(max, Math.max(min, number));
 };
 
-export function createApi(db, loadContext) {
-  const setting = db.prepare('SELECT value FROM meta WHERE key = ?');
-  const saveSetting = db.prepare(
-    'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
-  );
-  const countUnseen = db.prepare(
-    'SELECT COUNT(*) AS count FROM cards WHERE seen_at IS NULL AND reported = 0',
+export function createApi(db, loadContext, onTopicsChange) {
+  const now = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+  const upsert = (column, value, update = `excluded.${column}`) => db.prepare(
+    `INSERT INTO card_states (${column}, profile_id, card_id) VALUES (${value}, ?, ?)
+     ON CONFLICT (profile_id, card_id) DO UPDATE SET ${column} = ${update}`,
   );
   const updates = {
-    seen: db.prepare(
-      "UPDATE cards SET seen_at = COALESCE(seen_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) WHERE id = ?",
-    ),
-    opinion: db.prepare('UPDATE cards SET opinion = ? WHERE id = ?'),
-    saved: db.prepare('UPDATE cards SET saved = ? WHERE id = ?'),
-    reported: db.prepare('UPDATE cards SET reported = ? WHERE id = ?'),
+    seen: upsert('seen_at', now, 'COALESCE(seen_at, excluded.seen_at)'),
+    opinion: upsert('opinion', '?'),
+    saved: upsert('saved', '?'),
+    reported: upsert('reported', '?'),
   };
   const exists = db.prepare('SELECT 1 FROM cards WHERE id = ?');
 
+  function profileName(value) {
+    const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+    if (!name || name.length > MAX_NAME) throw new BadRequest(`Der Name braucht 1 bis ${MAX_NAME} Zeichen`);
+    return name;
+  }
+
+  function uniqueName(work) {
+    try {
+      return work();
+    } catch (error) {
+      if (/UNIQUE constraint failed: profiles\.name/.test(error.message)) throw new BadRequest('Diesen Namen gibt es schon');
+      throw error;
+    }
+  }
+
   return {
-    feed(query) {
+    /** Ohne Angabe gilt das einzige Profil. Gibt es mehrere, muss das Gerät eines nennen. */
+    profileOf(header) {
+      const profiles = listProfiles(db);
+      const chosen = header === undefined && profiles.length === 1
+        ? profiles[0] : profiles.find(({ id }) => String(id) === header);
+      if (!chosen) throw new BadRequest('Unbekanntes Profil');
+      return chosen.id;
+    },
+
+    profiles: () => ({ profiles: listProfiles(db) }),
+
+    addProfile(body) {
+      const name = profileName(body.name);
+      const { lastInsertRowid } = uniqueName(() => db.prepare('INSERT INTO profiles (name) VALUES (?)').run(name));
+      onTopicsChange();
+      return { id: Number(lastInsertRowid) };
+    },
+
+    renameProfile(id, body) {
+      const name = profileName(body.name);
+      const { changes } = uniqueName(() => db.prepare('UPDATE profiles SET name = ? WHERE id = ?').run(name, id));
+      return changes ? { ok: true } : null;
+    },
+
+    deleteProfile(id) {
+      if (listProfiles(db).length === 1) throw new BadRequest('Das letzte Profil bleibt');
+      return db.prepare('DELETE FROM profiles WHERE id = ?').run(id).changes ? { ok: true } : null;
+    },
+
+    feed(profile, query) {
       const exclude = (query.get('exclude') ?? '').split(',').filter(Boolean).map(Number);
-      const cards = pickCards(db, {
+      const cards = pickCards(db, profile, {
         count: integer(query.get('count'), { min: 1, max: 20, fallback: 5 }),
         position: integer(query.get('position'), { min: 0, max: Number.MAX_SAFE_INTEGER, fallback: 0 }),
         lastTopic: query.get('last'),
@@ -68,32 +110,39 @@ export function createApi(db, loadContext) {
       return { cards: cards.map(publicCard) };
     },
 
-    taste() {
+    taste(profile) {
       return {
-        weights: topicWeights(db),
+        weights: topicWeights(db, profile),
+        disabledTopics: disabledTopics(db, profile),
+        disabledPuzzles: disabledPuzzles(db, profile),
         saved: db.prepare(
-          'SELECT id, title, source_url AS sourceUrl FROM cards WHERE saved = 1 AND reported = 0 ORDER BY id DESC',
-        ).all(),
+          `SELECT id, title, source_url AS sourceUrl FROM card_states JOIN cards ON id = card_id
+           WHERE profile_id = ? AND saved = 1 AND reported = 0 ORDER BY id DESC`,
+        ).all(profile),
         recent: db.prepare(
-          `SELECT id, title, source_url AS sourceUrl FROM cards
-           WHERE seen_at IS NOT NULL AND reported = 0 AND kind = 'fact' ORDER BY seen_at DESC, id DESC LIMIT 30`,
-        ).all(),
-        restEvery: Number(setting.get('rest_every')?.value ?? DEFAULT_REST),
-        unseen: countUnseen.get().count,
+          `SELECT id, title, source_url AS sourceUrl FROM card_states JOIN cards ON id = card_id
+           WHERE profile_id = ? AND seen_at IS NOT NULL AND reported = 0 AND kind = 'fact'
+           ORDER BY seen_at DESC, id DESC LIMIT 30`,
+        ).all(profile),
+        restEvery: restEvery(db, profile),
+        unseen: db.prepare(
+          `SELECT COUNT(*) AS count FROM cards LEFT JOIN card_states ON card_id = id AND profile_id = ?
+           WHERE seen_at IS NULL AND COALESCE(reported, 0) = 0`,
+        ).get(profile).count,
       };
     },
 
-    updateCard(id, body) {
+    updateCard(profile, id, body) {
       if (!exists.get(id)) return null;
-      if (body.seen === true) updates.seen.run(id);
+      if (body.seen === true) updates.seen.run(profile, id);
       if ('opinion' in body) {
         if (![null, 'like', 'less'].includes(body.opinion)) throw new BadRequest('Unbekannte Bewertung');
-        updates.opinion.run(body.opinion, id);
+        updates.opinion.run(body.opinion, profile, id);
       }
       for (const field of ['saved', 'reported']) {
         if (!(field in body)) continue;
         if (typeof body[field] !== 'boolean') throw new BadRequest(`${field} muss true oder false sein`);
-        updates[field].run(Number(body[field]), id);
+        updates[field].run(Number(body[field]), profile, id);
       }
       return { ok: true };
     },
@@ -111,26 +160,42 @@ export function createApi(db, loadContext) {
     },
 
     /** Macht alle gesehenen Karten wieder verfügbar. Bewertungen und Gemerktes bleiben. */
-    restart() {
-      db.exec('UPDATE cards SET seen_at = NULL WHERE seen_at IS NOT NULL');
+    restart(profile) {
+      db.prepare('UPDATE card_states SET seen_at = NULL WHERE profile_id = ?').run(profile);
       return { ok: true };
     },
 
-    /** Stellt den Zustand wie nach der Installation her, behält aber den Kartenvorrat. */
-    resetAll() {
-      db.exec(`UPDATE cards SET seen_at = NULL, opinion = NULL, saved = 0, reported = 0;
-               DELETE FROM meta WHERE key = 'rest_every';`);
+    /** Macht aus dem Profil ein frisch angelegtes. Der Kartenvorrat bleibt. */
+    resetAll(profile) {
+      db.prepare('DELETE FROM card_states WHERE profile_id = ?').run(profile);
+      db.prepare('DELETE FROM profile_settings WHERE profile_id = ?').run(profile);
+      onTopicsChange();
       return { ok: true };
     },
 
-    updateSettings(body) {
-      if (!REST_CHOICES.includes(body.restEvery)) throw new BadRequest('Unbekannter Pausenabstand');
-      saveSetting.run('rest_every', String(body.restEvery));
+    updateSettings(profile, body) {
+      const { restEvery: rest, disabledTopics: disabled, disabledPuzzles: puzzles } = body;
+      if (rest !== undefined && !REST_CHOICES.includes(rest)) throw new BadRequest('Unbekannter Pausenabstand');
+      if (disabled !== undefined) {
+        if (!Array.isArray(disabled) || !disabled.every((topic) => TOPICS.includes(topic))) {
+          throw new BadRequest('Unbekannte Kategorie');
+        }
+        if (TOPICS.every((topic) => disabled.includes(topic))) throw new BadRequest('Eine Kategorie muss an bleiben');
+      }
+      if (puzzles !== undefined && !(Array.isArray(puzzles) && puzzles.every((kind) => Object.hasOwn(PUZZLE_KINDS, kind)))) {
+        throw new BadRequest('Unbekannte Rätselart');
+      }
+      if (rest !== undefined) saveSetting(db, profile, 'rest_every', rest);
+      if (puzzles !== undefined) saveSetting(db, profile, 'disabled_puzzles', puzzles);
+      if (disabled !== undefined) {
+        saveSetting(db, profile, 'disabled_topics', disabled);
+        onTopicsChange();
+      }
       return { ok: true };
     },
 
-    resetTaste() {
-      db.exec('UPDATE cards SET opinion = NULL WHERE opinion IS NOT NULL');
+    resetTaste(profile) {
+      db.prepare('UPDATE card_states SET opinion = NULL WHERE profile_id = ?').run(profile);
       return { ok: true };
     },
   };
