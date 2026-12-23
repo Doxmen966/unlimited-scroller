@@ -52,6 +52,7 @@ test('Kategorien ergeben ein Thema oder nichts', () => {
   assert.equal(topicOfCategories(['Erfinder', 'Rennfahrer (Vereinigte Staaten)']), null);
   assert.equal(topicOfCategories(['Fiktiver Frosch', 'Frosch in der Kultur']), null);
   assert.equal(topicOfCategories(['Mann', 'Geboren 1901']), null);
+  assert.equal(topicOfCategories(['Literatur (20. Jahrhundert)', 'Literatur (Italienisch)']), null);
 });
 
 const facts = {

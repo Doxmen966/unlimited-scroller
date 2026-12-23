@@ -6,6 +6,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 // Wikimedia drosselt schnelle Abrufe, daher höchstens ein Bild je Sekunde.
 const PAUSE_MS = 1000;
 const BLOCKED_MS = 10 * 60 * 1000;
+const MIN_BLOCKED_MS = 30 * 1000;
 
 export function imageType(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
@@ -42,7 +43,9 @@ export function createImages({ db, dataDir, fetchBytes, pauseMs = PAUSE_MS }) {
       await rename(`${file}.tmp`, file);
       return bytes;
     } catch (error) {
-      if (error.status === 429) blockedUntil = Date.now() + BLOCKED_MS;
+      if (error.status === 429) {
+        blockedUntil = Date.now() + Math.max(MIN_BLOCKED_MS, error.retryAfterMs ?? BLOCKED_MS);
+      }
       console.error(`Bild zu Karte ${id} nicht geladen: ${error.message}`);
       return null;
     } finally {

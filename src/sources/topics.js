@@ -40,14 +40,14 @@ export const topicOfHeading = (heading) => byHeading.get(heading) ?? null;
 
 // Die Beiträge aus „Schon gewusst?“ haben kein Thema, wohl aber ihre Artikel
 // Kategorien. Nur eindeutige Treffer zählen, der Rest wird verworfen.
-const UNWANTED = /fiktiv|kryptid|sage\b|mythisch|sport|fußball|olympi|turnier|automobil|kraftfahrzeug|pkw|motorrad|rennfahrer|rennstrecke|kraftwagen|omnibus|album|lied|sänger|musik|band$|film|fernseh|schauspiel|roman|politiker|partei|pornog|mord|vergewaltig/i;
+const UNWANTED = /fiktiv|kryptid|sage\b|mythisch|sport|fußball|olympi|turnier|automobil|kraftfahrzeug|pkw|motorrad|rennfahrer|rennstrecke|kraftwagen|omnibus|album|lied|sänger|musik|band$|film|fernseh|schauspiel|roman\b|literatur|literarisch|erzählung|politiker|partei|pornog|mord|vergewaltig/i;
 
 const CATEGORY_RULES = [
   ['it', /informatik|software|programmier|betriebssystem|computer|internet|algorithm|kryptolog|datenbank|netzwerkprotokoll|dateiformat|künstliche intelligenz/i],
   ['tech', /technik|raumfahrt|raumsonde|satellit|flugzeug|luftschiff|maschine|erfind|ingenieur|brücke|bauwerk aus|kraftwerk|bergwerk|leuchtturm|schiffs?typ|schiff \(|u-boot|teleskop|tunnel|seilbahn|messgerät|werkstoff|talsperre/i],
   ['natur', /astronom|physik|chemi|biolog|botanik|zoolog|geolog|mineral|vögel|vogel|käfer|falter|insekt|spinne|säugetier|fische|pilz|pflanze|gewächse|echsen|schlangen|frosch|dinosaur|fossil|paläont|meteorit|exoplanet|asteroid|stern|galaxie|mathemati|vulkan|naturforsch|giftpflanze|baumart|genetik|meteorolog|wetter/i],
   ['geo', /^(insel|berg|see|fluss|gebirge|wüste|höhle|gletscher|bucht|meerenge|wasserfall|nationalpark|halbinsel|tal|pass|kap|moor|atoll|schlucht|landschaft)\b|inselgruppe|geographie|geografie|grenze|exklave|flusssystem|gewässer|naturschutzgebiet|unesco-welterbe/i],
-  ['gesch', /archäolog|geschichte|historisch|antike|römisch|mittelalter|altertum|ägypt|jahrhundert\)|schlacht|krieg|konflikt|kaiserreich|ausgrabung|steinzeit|bronzezeit|eisenzeit|^ereignis|handschrift|numismatik|münze|burg |schiffbruch|expedition/i],
+  ['gesch', /archäolog|geschichte|historisch|antike|römisch|mittelalter|altertum|ägypt|schlacht|krieg|konflikt|kaiserreich|ausgrabung|steinzeit|bronzezeit|eisenzeit|^ereignis|handschrift|numismatik|münze|burg |schiffbruch|expedition/i],
 ];
 
 export function topicOfCategories(categories) {
