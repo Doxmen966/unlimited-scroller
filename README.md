@@ -44,6 +44,8 @@ Der Server prüft alle 15 Minuten den Vorrat und lädt nach. Beim ersten Start d
 
 Jede Änderung auf `main`, die mehr als die Dokumentation betrifft, baut automatisch ein neues Image. Im Tab **Docker** zeigt **Check for Updates** es an, **apply update** installiert es. Die Daten in `/mnt/user/appdata/unlimited-scroller` bleiben dabei erhalten.
 
+Steht dort **not available**, oben rechts **Advanced View** einschalten und beim Container **force update** wählen.
+
 **Zurück zu einer älteren Version:** Im Container unter **Repository** statt `latest` eine Version aus der [Image-Liste](https://github.com/Doxmen966/unlimited-scroller/pkgs/container/unlimited-scroller) eintragen. Hat das Update das Datenformat geändert, startet die ältere Version nicht und lässt die Daten unberührt.
 
 ## Entwickeln
