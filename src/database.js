@@ -51,6 +51,38 @@ const migrations = [
 
   // Nachgeladener Hintergrundtext, damit er beim zweiten Öffnen sofort da ist.
   `ALTER TABLE cards ADD COLUMN context TEXT;`,
+
+  // Neue Kategorien sollen ohne Umbau möglich sein, daher fällt die feste Themenliste weg.
+  // SQLite kann eine Bedingung nicht entfernen, also die Tabelle neu anlegen.
+  `CREATE TABLE cards_new (
+     id INTEGER PRIMARY KEY,
+     source_key TEXT NOT NULL UNIQUE,
+     topic TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('fact', 'quiz', 'guess', 'bits')),
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     puzzle TEXT,
+     image_url TEXT,
+     credit TEXT,
+     license_url TEXT,
+     event_date TEXT,
+     source_name TEXT,
+     source_url TEXT,
+     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+     seen_at TEXT,
+     opinion TEXT CHECK (opinion IN ('like', 'less')),
+     saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1)),
+     reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
+     context TEXT,
+     CHECK (kind = 'bits' OR (source_name IS NOT NULL AND source_url IS NOT NULL))
+   ) STRICT;
+   INSERT INTO cards_new (id, source_key, topic, kind, title, text, puzzle, image_url, credit, license_url,
+     event_date, source_name, source_url, added_at, seen_at, opinion, saved, reported, context)
+   SELECT id, source_key, topic, kind, title, text, puzzle, image_url, credit, license_url,
+     event_date, source_name, source_url, added_at, seen_at, opinion, saved, reported, context FROM cards;
+   DROP TABLE cards;
+   ALTER TABLE cards_new RENAME TO cards;
+   CREATE INDEX cards_unseen ON cards (topic, kind) WHERE seen_at IS NULL AND reported = 0;`,
 ];
 
 export function openDatabase(dataDir) {

@@ -1,4 +1,4 @@
-import { pickCards, topicWeights } from './feed.js';
+import { TOPICS, disabledTopics, pickCards, topicWeights } from './feed.js';
 
 const REST_CHOICES = [0, 5, 8, 15];
 const DEFAULT_REST = 8;
@@ -38,7 +38,7 @@ const integer = (value, { min, max, fallback }) => {
   return Math.min(max, Math.max(min, number));
 };
 
-export function createApi(db, loadContext) {
+export function createApi(db, loadContext, onTopicsChange) {
   const setting = db.prepare('SELECT value FROM meta WHERE key = ?');
   const saveSetting = db.prepare(
     'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
@@ -71,6 +71,7 @@ export function createApi(db, loadContext) {
     taste() {
       return {
         weights: topicWeights(db),
+        disabledTopics: disabledTopics(db),
         saved: db.prepare(
           'SELECT id, title, source_url AS sourceUrl FROM cards WHERE saved = 1 AND reported = 0 ORDER BY id DESC',
         ).all(),
@@ -119,13 +120,24 @@ export function createApi(db, loadContext) {
     /** Stellt den Zustand wie nach der Installation her, behält aber den Kartenvorrat. */
     resetAll() {
       db.exec(`UPDATE cards SET seen_at = NULL, opinion = NULL, saved = 0, reported = 0;
-               DELETE FROM meta WHERE key = 'rest_every';`);
+               DELETE FROM meta WHERE key IN ('rest_every', 'disabled_topics');`);
       return { ok: true };
     },
 
     updateSettings(body) {
-      if (!REST_CHOICES.includes(body.restEvery)) throw new BadRequest('Unbekannter Pausenabstand');
-      saveSetting.run('rest_every', String(body.restEvery));
+      const { restEvery, disabledTopics: disabled } = body;
+      if (restEvery !== undefined && !REST_CHOICES.includes(restEvery)) throw new BadRequest('Unbekannter Pausenabstand');
+      if (disabled !== undefined) {
+        if (!Array.isArray(disabled) || !disabled.every((topic) => TOPICS.includes(topic))) {
+          throw new BadRequest('Unbekannte Kategorie');
+        }
+        if (TOPICS.every((topic) => disabled.includes(topic))) throw new BadRequest('Eine Kategorie muss an bleiben');
+      }
+      if (restEvery !== undefined) saveSetting.run('rest_every', String(restEvery));
+      if (disabled !== undefined) {
+        saveSetting.run('disabled_topics', JSON.stringify(disabled));
+        onTopicsChange();
+      }
       return { ok: true };
     },
 

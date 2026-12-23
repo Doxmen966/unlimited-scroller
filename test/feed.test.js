@@ -119,10 +119,11 @@ test('Alles zurücksetzen löscht jede Spur, aber nicht den Vorrat', async (t) =
   const id = addCard(db);
   const app = await start(t, db);
   await app.post(`/api/cards/${id}`, { seen: true, saved: true, opinion: 'like', reported: true });
-  await app.post('/api/settings', { restEvery: 0 });
+  await app.post('/api/settings', { restEvery: 0, disabledTopics: ['natur'] });
   assert.equal((await app.post('/api/reset', {})).status, 200);
   const taste = await app.get('/api/taste');
   assert.deepEqual([taste.weights.natur, taste.saved, taste.recent, taste.restEvery, taste.unseen], [3, [], [], 8, 1]);
+  assert.deepEqual(taste.disabledTopics, []);
 });
 
 test('Hintergrund wird einmal geladen und gespeichert, Ausfälle nicht', async (t) => {
@@ -143,4 +144,25 @@ test('Hintergrund wird einmal geladen und gespeichert, Ausfälle nicht', async (
   }
   assert.equal(calls, 2);
   assert.equal((await fetch(`${app.url}/api/cards/${addCard(db)}/context`)).status, 404);
+});
+
+test('Abgeschaltete Kategorien erscheinen nicht, auch nicht als Rätsel', async (t) => {
+  const db = tempDatabase(t);
+  for (const topic of TOPICS) {
+    for (let i = 0; i < 4; i++) {
+      addCard(db, { topic });
+      addCard(db, { topic, kind: 'quiz' });
+    }
+  }
+  let changes = 0;
+  const app = await start(t, db, { onTopicsChange: () => changes++ });
+  await app.post('/api/settings', { disabledTopics: ['tech', 'geo', 'gesch'] });
+  assert.equal(changes, 1);
+  const { cards } = await app.get('/api/feed?count=20');
+  assert.equal(cards.length, 16);
+  assert.deepEqual([...new Set(cards.map(({ topic }) => topic))].sort(), ['it', 'natur']);
+
+  assert.equal((await app.post('/api/settings', { disabledTopics: TOPICS })).status, 400);
+  assert.equal((await app.post('/api/settings', { disabledTopics: ['sport'] })).status, 400);
+  assert.deepEqual((await app.get('/api/taste')).disabledTopics, ['tech', 'geo', 'gesch']);
 });

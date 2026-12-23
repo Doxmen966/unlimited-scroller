@@ -1,4 +1,17 @@
-export const TOPICS = ['natur', 'tech', 'it', 'geo', 'gesch'];
+import { TOPICS as TOPIC_LIST } from '../public/topics.js';
+
+export const TOPICS = Object.keys(TOPIC_LIST);
+
+/** Abgeschaltete Kategorien. Gespeichert wird, was aus ist, damit neue von selbst erscheinen. */
+export function disabledTopics(db) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'disabled_topics'").get();
+  return row ? JSON.parse(row.value).filter((topic) => TOPICS.includes(topic)) : [];
+}
+
+export function enabledTopics(db) {
+  const disabled = disabledTopics(db);
+  return TOPICS.filter((topic) => !disabled.includes(topic));
+}
 
 // Jede vierte Karte ist ein Rätsel, etwa jede fünfte ignoriert die Likes.
 const PUZZLE_EVERY = 4;
@@ -20,7 +33,7 @@ export function topicWeights(db) {
      FROM cards WHERE opinion IS NOT NULL GROUP BY topic`,
   ).all();
   for (const { topic, likes, less } of rows) {
-    weights[topic] = Math.max(0.5, 3 + 2 * likes - less);
+    if (topic in weights) weights[topic] = Math.max(0.5, 3 + 2 * likes - less);
   }
   return weights;
 }
@@ -42,9 +55,10 @@ function pickTopic(topics, weights, random) {
 export function pickCards(db, { count, position = 0, exclude = [], lastTopic, random = Math.random }) {
   const weights = topicWeights(db);
   const taken = new Set(exclude);
+  const enabled = enabledTopics(db);
   const available = db.prepare(
     'SELECT id, topic, kind, source_key FROM cards WHERE seen_at IS NULL AND reported = 0',
-  ).all();
+  ).all().filter(({ topic }) => enabled.includes(topic));
   // Zuletzt gezeigte Rätselarten, die schon geladenen Karten eingeschlossen.
   const recentTypes = [
     ...db.prepare(

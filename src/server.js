@@ -14,7 +14,7 @@ const types = {
 };
 
 const assets = new Map([
-  'index.html', 'app.js', 'style.css', 'manifest.webmanifest',
+  'index.html', 'app.js', 'topics.js', 'style.css', 'manifest.webmanifest',
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'fonts/figtree.woff2', 'fonts/young-serif.woff2',
 ].map((name) => [name === 'index.html' ? '/' : `/${name}`, {
@@ -43,9 +43,9 @@ async function readJson(request) {
   return body;
 }
 
-export function createApp({ db, version, getImage = async () => null, loadContext = async () => [] }) {
+export function createApp({ db, version, getImage = async () => null, loadContext = async () => [], onTopicsChange = () => {} }) {
   const createdAt = db.prepare("SELECT value FROM meta WHERE key = 'created_at'");
-  const api = createApi(db, loadContext);
+  const api = createApi(db, loadContext, onTopicsChange);
 
   const routes = [
     ['GET', /^\/api\/health$/, () => {

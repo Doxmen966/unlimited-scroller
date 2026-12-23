@@ -1,10 +1,5 @@
-const TOPICS = {
-  natur: 'Naturwissenschaften',
-  tech: 'Technologie',
-  it: 'IT',
-  geo: 'Geographie',
-  gesch: 'Geschichte',
-};
+import { TOPICS } from './topics.js';
+
 const AHEAD = 4;
 const RETRY_MS = 15_000;
 const HEART = 'M12 20.5C5 15.5 2.5 12 2.5 8.4A4.9 4.9 0 0 1 12 6.6a4.9 4.9 0 0 1 9.5 1.8c0 3.6-2.5 7.1-9.5 12.1z';
@@ -37,14 +32,6 @@ const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p
 const link = (url, text) =>
   `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(text)}</a>`;
 
-const TOPIC_ICONS = {
-  natur: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8',
-  tech: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1',
-  it: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15',
-  geo: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z',
-  gesch: 'M4 9.5L12 4l8 5.5zM6 10v8M10 10v8M14 10v8M18 10v8M3.5 20.5h17',
-};
-
 function dateHtml({ eventDate }) {
   if (!eventDate) return '';
   const [year, month, day] = eventDate.split('-').map(Number);
@@ -59,7 +46,7 @@ function dateHtml({ eventDate }) {
 }
 
 const topicHtml = (card) => `<p class="topic">
-  <span class="badge ${card.topic}">${icon(TOPIC_ICONS[card.topic])}${TOPICS[card.topic]}</span>
+  <span class="badge ${card.topic}">${icon(TOPICS[card.topic].icon)}${TOPICS[card.topic].name}</span>
   ${card.kind === 'fact' ? '' : '<span class="kind">Rätsel</span>'}</p>`;
 
 function puzzleHtml({ kind, puzzle }) {
@@ -398,13 +385,21 @@ addEventListener('keydown', (event) => {
 /* ---------- Dein Geschmack ---------- */
 
 async function showTaste() {
-  const { weights, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
-  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-  const max = Math.max(...Object.values(weights));
-  $('#bars').innerHTML = Object.entries(TOPICS).map(([topic, name]) =>
-    `<div class="bar"><span>${name}</span><span><i class="${topic}" role="img" aria-label="${Math.round(weights[topic] / total * 100)} Prozent"></i></span></div>`).join('');
-  for (const [topic, weight] of Object.entries(weights)) {
-    $(`#bars .${topic}`).style.width = `${weight / max * 100}%`;
+  const { weights, disabledTopics, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
+  const enabled = Object.keys(TOPICS).filter((topic) => !disabledTopics.includes(topic));
+  const total = enabled.reduce((sum, topic) => sum + weights[topic], 0);
+  const max = Math.max(...enabled.map((topic) => weights[topic]));
+  $('#bars').innerHTML = Object.entries(TOPICS).map(([topic, { name }]) => {
+    const on = enabled.includes(topic);
+    // Die letzte Kategorie bleibt an, sonst wäre der Feed leer.
+    const locked = on && enabled.length === 1;
+    const bar = on
+      ? `<i class="${topic}" role="img" aria-label="${Math.round(weights[topic] / total * 100)} Prozent"></i>`
+      : '<small>ausgeblendet</small>';
+    return `<div class="bar"><label><input type="checkbox" data-topic="${topic}"${on ? ' checked' : ''}${locked ? ' disabled' : ''}>${name}</label><span>${bar}</span></div>`;
+  }).join('');
+  for (const topic of enabled) {
+    $(`#bars .${topic}`).style.width = `${weights[topic] / max * 100}%`;
   }
   const list = (cards) => `<ul>${cards.map(({ title, sourceUrl }) =>
     `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`;
@@ -419,6 +414,19 @@ $('#open').addEventListener('click', () => showTaste().catch(report));
 $('#close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', ({ target }) => {
   if (target === dialog) dialog.close();
+});
+$('#bars').addEventListener('change', async ({ target }) => {
+  const { topic } = target.dataset;
+  const disabledTopics = [...document.querySelectorAll('#bars [data-topic]:not(:checked)')].map((box) => box.dataset.topic);
+  try {
+    await api('/api/settings', { disabledTopics });
+    reroll();
+    await showTaste();
+    $(`[data-topic=${topic}]`).focus();
+  } catch (error) {
+    target.checked = !target.checked;
+    report(error);
+  }
 });
 $('#rest').addEventListener('change', async ({ target }) => {
   try {

@@ -31,7 +31,9 @@ const refill = createRefill({
   db, wikipedia, wikidata: createWikidata(http), afterRun: images.maintain,
 });
 
-const server = createApp({ db, version, getImage: images.getImage, loadContext: wikipedia.context });
+const server = createApp({
+  db, version, getImage: images.getImage, loadContext: wikipedia.context, onTopicsChange: refill.run,
+});
 const stopRefill = refill.start();
 server.listen(port, () => console.log(`Unlimited Scroller ${version} läuft auf Port ${port}`));
 

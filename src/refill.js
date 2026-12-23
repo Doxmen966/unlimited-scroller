@@ -1,4 +1,4 @@
-import { PUZZLE_TYPE_SQL, TOPICS, puzzleType } from './feed.js';
+import { PUZZLE_TYPE_SQL, enabledTopics, puzzleType } from './feed.js';
 import { topicOfCategories } from './sources/topics.js';
 import { PUZZLE_TYPES, makePuzzle } from './sources/wikidata.js';
 import { BATCH_SIZE } from './sources/wikipedia.js';
@@ -7,10 +7,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LIST_MAX_AGE = 30 * DAY_MS;
 const RUN_EVERY_MS = 15 * 60 * 1000;
 const RUN_SOON_MS = 2 * 60 * 1000;
-const LOW_STOCK = 60;
+const LOW_STOCK = 12; // je Kategorie
 
 const PUZZLES_PER_TYPE = 6;
-const FACT_STOCK = 40; // je Thema
+const FACT_STOCK = 200; // verteilt auf die eingeschalteten Kategorien
 const TEASER_STOCK = 200; // noch ungeprüfte „Schon gewusst?“-Beiträge
 const TEASER_CARDS = 150;
 const BATCHES_PER_RUN = 12;
@@ -201,9 +201,10 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
         }
       }
       // Das knappste Thema zuerst, falls die Quelle mittendrin drosselt.
-      const stock = TOPICS.map((topic) => [topic, count(`SELECT COUNT(*) AS count ${unseen} AND topic = ?`, topic)]);
+      const topics = enabledTopics(db);
+      const stock = topics.map((topic) => [topic, count(`SELECT COUNT(*) AS count ${unseen} AND topic = ?`, topic)]);
       for (const [topic, cards] of stock.sort((a, b) => a[1] - b[1])) {
-        if (cards >= FACT_STOCK) continue;
+        if (cards >= FACT_STOCK / topics.length) continue;
         const articles = openCandidates('topic = ? AND event_date IS NULL', topic);
         if (!articles.length) continue;
         await makeCards(articles);
@@ -256,8 +257,10 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
       const loop = async () => {
         await run();
         if (stopped) return;
-        const facts = count("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact' AND seen_at IS NULL AND reported = 0");
-        timer = setTimeout(loop, facts < LOW_STOCK ? RUN_SOON_MS : RUN_EVERY_MS);
+        const isLow = enabledTopics(db).some((topic) => count(
+          "SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact' AND seen_at IS NULL AND reported = 0 AND topic = ?", topic,
+        ) < LOW_STOCK);
+        timer = setTimeout(loop, isLow ? RUN_SOON_MS : RUN_EVERY_MS);
       };
       loop();
       return () => {

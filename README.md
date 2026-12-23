@@ -7,7 +7,7 @@ Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ru
 - Jede vierte Karte ist ein Rätsel, von Hauptstädten über Zahlenreihen bis zum Buchstabensalat
 - „Gefällt mir“ und „Weniger“ steuern die Themen, etwa jede fünfte Karte kommt trotzdem von woanders
 - Nach acht Karten schlägt die App eine Pause vor, der Abstand ist einstellbar
-- Themen: Naturwissenschaften, Technologie, IT, Geographie und Geschichte
+- Kategorien zum An- und Abschalten: Naturwissenschaften, Technologie, IT, Geographie und Geschichte
 
 ## Auf Unraid installieren
 
