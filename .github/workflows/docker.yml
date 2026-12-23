@@ -71,7 +71,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: true
+          # Docker- statt OCI-Format: Manche Unraid-Versionen (etwa 7.0.0) zeigen
+          # bei OCI-Manifesten „not available“ und finden keine Updates.
+          outputs: type=registry,oci-mediatypes=false
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
