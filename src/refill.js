@@ -182,8 +182,10 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
           batches++;
         }
       }
-      for (const topic of TOPICS) {
-        if (count(`SELECT COUNT(*) AS count ${unseen} AND topic = ?`, topic) >= FACT_STOCK) continue;
+      // Das knappste Thema zuerst, falls die Quelle mittendrin drosselt.
+      const stock = TOPICS.map((topic) => [topic, count(`SELECT COUNT(*) AS count ${unseen} AND topic = ?`, topic)]);
+      for (const [topic, cards] of stock.sort((a, b) => a[1] - b[1])) {
+        if (cards >= FACT_STOCK) continue;
         const articles = openCandidates('topic = ? AND event_date IS NULL', topic);
         if (!articles.length) continue;
         await makeCards(articles);

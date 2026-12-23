@@ -11,6 +11,7 @@ import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
 
 test('Hochgestellte Zahlen bleiben erhalten, Unübersetzbares wird verworfen', () => {
   assert.equal(htmlToText('<p>Etwa 10<sup>6</sup> Kerne <sup>235</sup>U und CO<sub>2</sub></p>'), 'Etwa 10⁶ Kerne ²³⁵U und CO₂');
+  assert.equal(htmlToText('Proxima ,Nächste‘ , ein Stern .'), 'Proxima ,Nächste‘, ein Stern.');
   assert.equal(htmlToText('<p>x<sup>abc</sup></p>'), null);
   assert.equal(htmlToText('<p><span class="mwe-math-element">E=mc2</span></p>'), null);
   assert.equal(htmlToText('Flug&shy;zeug &amp; mehr<sup class="reference">[1]</sup>'), 'Flugzeug & mehr');

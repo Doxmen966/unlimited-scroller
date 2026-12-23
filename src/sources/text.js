@@ -33,7 +33,7 @@ export function htmlToText(html) {
   return stripTags(text)
     .replace(/[\u00ad\u200b\u2060]/g, '')
     .replace(/\s+/g, ' ')
-    .replace(/ ([,;.)])/g, '$1')
+    .replace(/ ([,;.)])(?=[\s,;.)]|$)/g, '$1')
     .replace(/\( /g, '(')
     .trim();
 }
