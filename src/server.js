@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { BadRequest, createApi } from './api.js';
 import { HttpError } from './http.js';
+import { VIDEO_HOSTS } from './sources/videos.js';
 
 const MAX_BODY = 10_000;
 const types = {
@@ -73,7 +74,9 @@ export function createApp({ db, version, getImage = async () => null, loadContex
         'Content-Type': type,
         'Content-Length': Buffer.byteLength(body),
         'Cache-Control': cache,
-        'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+        'Content-Security-Policy': `default-src 'self'; media-src ${VIDEO_HOSTS.join(' ')}; frame-ancestors 'none'`,
+        // Fremde Server sollen die private Adresse der App nicht erfahren.
+        'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
       });
       response.end(request.method === 'HEAD' ? undefined : body);

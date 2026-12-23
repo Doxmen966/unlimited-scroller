@@ -1,5 +1,5 @@
 import { PUZZLE_TYPE_SQL, puzzleType } from './feed.js';
-import { TOPICS, enabledTopics, listProfiles } from './profiles.js';
+import { TOPICS, disabledVideos, enabledTopics, listProfiles } from './profiles.js';
 import { shorten } from './sources/text.js';
 import { FILTERED_TOPICS, isUnwanted, topicOfCategories } from './sources/topics.js';
 import { PUZZLE_TYPES, makePuzzle } from './sources/wikidata.js';
@@ -14,6 +14,8 @@ const LOW_STOCK = 8; // je Kategorie
 const PUZZLES_PER_TYPE = 6;
 const FACT_STOCK = 200; // verteilt auf die eingeschalteten Kategorien,
 const MIN_FACT_STOCK = 15; // aber mindestens so viele je Kategorie
+const VIDEO_MAX_AGE = DAY_MS;
+const VIDEO_RETRY_MS = 60 * 60 * 1000;
 const LISTS_PER_RUN = 5;
 const TEASER_STOCK = 200; // noch ungeprüfte „Schon gewusst?“-Beiträge
 const TEASER_CARDS = 150;
@@ -26,7 +28,7 @@ const isoDay = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 /** Hält den Vorrat an ungesehenen Karten aus festen Quellen aufgefüllt. */
-export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => new Date(), random = Math.random }) {
+export function createRefill({ db, wikipedia, wikidata, videos = [], afterRun, now = () => new Date(), random = Math.random }) {
   const topicLists = [...wikidata.lists, ...wikipedia.lists];
   const readMeta = db.prepare('SELECT value FROM meta WHERE key = ?');
   const writeMeta = db.prepare(
@@ -37,8 +39,8 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
      ON CONFLICT (key) DO UPDATE SET teaser = COALESCE(teaser, excluded.teaser), topic = COALESCE(excluded.topic, topic)`,
   );
   const addCard = db.prepare(
-    `INSERT INTO cards (source_key, topic, kind, title, text, puzzle, image_url, credit, license_url, event_date, source_name, source_url, image_checked)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_key) DO NOTHING`,
+    `INSERT INTO cards (source_key, topic, kind, title, text, puzzle, image_url, credit, license_url, event_date, source_name, source_url, image_checked, video)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_key) DO NOTHING`,
   );
   const moveCard = db.prepare(
     "UPDATE cards SET topic = ? WHERE source_url = ? AND kind = 'fact' AND event_date IS NULL",
@@ -67,6 +69,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
     card.puzzle ? JSON.stringify(card.puzzle) : null,
     card.imageUrl ?? null, card.credit ?? null, card.licenseUrl ?? null, card.eventDate ?? null,
     card.sourceName ?? null, card.sourceUrl ?? null, Number(card.imageChecked ?? false),
+    card.video ? JSON.stringify(card.video) : null,
   ).changes;
 
   const saveArticles = (articles) => transaction(() => {
@@ -96,7 +99,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
   /** Ungesehene Faktenkarten einer Kategorie. Es zählt das Profil, dem am wenigsten bleibt. */
   const factStock = (topic) => Math.min(...listProfiles(db)
     .filter(({ id }) => enabledTopics(db, id).includes(topic))
-    .map(({ id }) => count(`SELECT COUNT(*) AS count ${UNSEEN} AND kind = 'fact' AND topic = ?`, id, topic)));
+    .map(({ id }) => count(`SELECT COUNT(*) AS count ${UNSEEN} AND kind = 'fact' AND video IS NULL AND topic = ?`, id, topic)));
 
   const isPending = ({ id, topic }) => wantedTopics().includes(topic) && isOlderThan(`list_at_${id}`, LIST_MAX_AGE);
 
@@ -233,7 +236,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
     for (let round = 0; batches < BATCHES_PER_RUN && round < BATCHES_PER_RUN; round++) {
       const before = batches;
       const teaserCards = Math.min(...listProfiles(db).map(({ id }) =>
-        count(`SELECT COUNT(*) AS count ${UNSEEN} AND kind = 'fact' AND title LIKE '%.'`, id)));
+        count(`SELECT COUNT(*) AS count ${UNSEEN} AND kind = 'fact' AND video IS NULL AND title LIKE '%.'`, id)));
       if (teaserCards < TEASER_CARDS) {
         const teasers = openCandidates('topic IS NULL AND event_date IS NULL');
         if (teasers.length) {
@@ -253,6 +256,25 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
       }
       if (batches === before) break;
     }
+  }
+
+  /** Neue Videos aus allen Quellen, die mindestens ein Profil sehen will. */
+  async function updateVideos() {
+    const wanted = ({ id }) => listProfiles(db).some((profile) => !disabledVideos(db, profile.id).includes(id));
+    const isKnown = (key) => count('SELECT COUNT(*) AS count FROM cards WHERE source_key = ?', key) > 0;
+    let failure;
+    for (const { id, load } of videos.filter(wanted)) {
+      if (!isOlderThan(`videos_at_${id}`, VIDEO_MAX_AGE)) continue;
+      try {
+        const cards = await load(isKnown);
+        transaction(() => cards.forEach((card) => saveCard({ ...card, kind: 'fact', imageChecked: true })));
+        set(`videos_at_${id}`, now().getTime());
+      } catch (error) {
+        set(`videos_at_${id}`, now().getTime() - VIDEO_MAX_AGE + VIDEO_RETRY_MS);
+        failure = error;
+      }
+    }
+    if (failure) throw failure;
   }
 
   /** Sucht Bilder zu Karten, die noch keins haben. Ungesehene zuerst. */
@@ -317,6 +339,7 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
       Jahrestage: updateDays,
       'Schon gewusst?': updateTeasers,
       Karten: makeFactCards,
+      Videos: updateVideos,
       Artikellisten: updateLists,
       Themenlisten: updateTopicLists,
       'weitere Karten': makeFactCards,

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PUZZLE_KINDS, TOPICS } from '../public/topics.js';
+import { PUZZLE_KINDS, TOPICS, VIDEO_SOURCES } from '../public/topics.js';
 import { puzzleType } from '../src/feed.js';
 import { createHttp } from '../src/http.js';
 import { createImages } from '../src/images.js';
 import { createRefill } from '../src/refill.js';
 import { htmlToText, sentences, shorten } from '../src/sources/text.js';
 import { CATEGORIES, topicOfCategories } from '../src/sources/topics.js';
+import { createVideos, parseChannel, parseClip, parsePlanetClip, parsePlanetList } from '../src/sources/videos.js';
 import { PUZZLE_TYPES, createWikidata, earliestYear, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
 import { articleTitle, articleUrl, createWikipedia, parseAwardList, parseTeasers, pickContext, withoutPhonetics } from '../src/sources/wikipedia.js';
 import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
@@ -189,9 +190,15 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
       },
       lists: [{ id: 'gut', topic: 'geo', load: async () => ['Kratersee'] }],
     },
+    videos: [
+      { id: 'planet', load: async () => { throw new Error('Video fehlt'); } },
+      { id: 'terrax', load: async () => [{
+        sourceKey: 'commons:X', topic: 'geo', title: 'Clip', text: 'Text', sourceName: 'Q', sourceUrl: 'https://example.org/', video: { source: 'terrax' },
+      }] },
+    ],
   });
   await refill.run();
-  const cards = db.prepare("SELECT * FROM cards WHERE kind = 'fact' ORDER BY topic, event_date").all();
+  const cards = db.prepare("SELECT * FROM cards WHERE kind = 'fact' AND video IS NULL ORDER BY topic, event_date").all();
   assert.deepEqual(cards.map(({ title, topic, event_date: date }) => [title, topic, date]), [
     ['Der Kratersee ist alt.', 'geo', null],
     ['Etwas geschieht.', 'gesch', '1947-12-23'],
@@ -201,11 +208,13 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
   assert.match(messages, /Rätseldaten.*zu langsam/);
   assert.match(messages, /Artikellisten.*nicht erreichbar/);
   assert.match(messages, /Themenlisten.*Liste fehlt/);
+  assert.match(messages, /Videos.*Video fehlt/);
+  assert.equal(db.prepare('SELECT video FROM cards WHERE video IS NOT NULL').get().video, '{"source":"terrax"}');
   const puzzleTypes = new Set(db.prepare("SELECT source_key AS key FROM cards WHERE kind <> 'fact'").all().map(({ key }) => puzzleType(key)));
   assert.ok(puzzleTypes.size >= 10, [...puzzleTypes].join());
   assert.ok(!puzzleTypes.has('launch'));
   await refill.run();
-  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact'").get().count, 3);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact'").get().count, 4);
 });
 
 test('Kleine Fotos zählen, fehlende kommen aus Wikidata', async (t) => {
@@ -321,4 +330,63 @@ test('Bilder werden einmal geladen und danach aus dem Speicher geliefert', async
   await maintain();
   await getImage(good);
   assert.equal(calls, 3, 'altes Bild wurde gelöscht und bei Bedarf neu geladen');
+});
+
+const clip = (title, { license = 'CC BY 4.0', categories = '', seconds = 91.6, usage = ['Bahamas', 'Blue_Hole_(Geologie)'] } = {}) => ({
+  title: `File:${title}.webm`,
+  globalusage: usage.map((name) => ({ title: name })),
+  videoinfo: [{
+    duration: seconds,
+    descriptionurl: 'https://commons.wikimedia.org/wiki/File:X',
+    thumburl: 'https://thumb.wikimedia.org/x.jpg?utm=1',
+    derivatives: ['240p.vp9.webm', '480p.vp9.webm', '360p.mpeg4.mov'].map((key) => ({
+      transcodekey: key, type: 'video/x', src: `https://upload.wikimedia.org/${key}`,
+    })),
+    extmetadata: {
+      LicenseShortName: { value: license }, LicenseUrl: { value: 'https://creativecommons.org/x' },
+      Artist: { value: '<b>ZDF/Terra X</b>' }, Categories: { value: categories },
+    },
+  }],
+});
+
+test('Clips von Terra X brauchen freie Lizenz, Urheber und einen deutschen Artikel', async () => {
+  const good = parseClip(clip('Blue Hole der Bahama-Inseln (CC BY 4.0)'));
+  assert.equal(good.title, 'Blue Hole der Bahama-Inseln');
+  assert.equal(good.about, 'Blue Hole (Geologie)');
+  assert.equal(good.credit, 'ZDF/Terra X, CC BY 4.0');
+  assert.equal(good.video.seconds, 92);
+  assert.deepEqual(good.video.files.map(({ url }) => url.split('/').at(-1)), ['480p.vp9.webm', '360p.mpeg4.mov']);
+  for (const bad of [{ license: 'Copyrighted' }, { seconds: 3000 }, { categories: 'Videos whose accuracy is questioned' }]) {
+    assert.equal(parseClip(clip('X', bad)), null);
+  }
+  const [terrax] = createVideos({
+    json: async () => ({ query: { pages: [clip('Blue Hole'), clip('Bekannt'), clip('Ohne Artikel', { usage: [] })] } }),
+  }, {
+    articles: async (titles) => new Map(titles.map((title) =>
+      [title, { text: 'Text.', categories: ['See in Mexiko'], sourceName: 'Wikipedia', sourceUrl: 'https://de.wikipedia.org/' }])),
+  });
+  const cards = await terrax.load((key) => key.includes('Bekannt'));
+  assert.deepEqual(cards.map(({ title, topic, video }) => [title, topic, video.about]), [['Blue Hole', 'geo', 'Blue Hole (Geologie)']]);
+});
+
+test('Planet Wissen und YouTube liefern Videokarten', () => {
+  const list = parsePlanetList(`<h2 class="x"> Naturwissenschaften </h2><a href="/video-erdoel-102.html" title="Erdöl">
+    <a href="/video-erdoel-102.html"><h2>Mittelalter</h2><a href="/sendungen/wdr/hanse-kurz-erklaert-100.html"><a href="/video/">`);
+  assert.deepEqual(list.map(({ url, topic }) => [url.split('/').at(-1), topic]),
+    [['video-erdoel-102.html', 'natur'], ['hanse-kurz-erklaert-100.html', 'gesch']]);
+  const page = (host) => `<meta name="Author" content="Eva Muster"/><meta property="og:title" content="Erdöl"/>
+    <meta property="og:description" content="Erdöl ist &#034;schwarz&#034;."/><meta property="video:duration" content="99"/>
+    <a class="button" href="//${host}/clip.mp4">`;
+  const card = parsePlanetClip(page('wdrmedien-a.akamaihd.net'), list[0]);
+  assert.equal(card.text, 'Erdöl ist "schwarz".');
+  assert.match(card.credit, /^Planet Wissen\/Eva Muster/);
+  assert.equal(card.video.files[0].url, 'https://wdrmedien-a.akamaihd.net/clip.mp4');
+  assert.equal(parsePlanetClip(page('fremd.example'), list[0]), null);
+
+  const entry = (id, title) => `<entry><yt:videoId>${id}</yt:videoId><title>${title}</title><published>2026-12-08T16:00:39+00:00</published></entry>`;
+  const feed = `<feed><title>Videos</title>${entry('VAk-uyM8c0U', 'Kometen &amp; Co | Harald Lesch')}${entry('abcdefghijk', 'Human+ [Ganze Doku]')}${entry('"böse"', 'X')}</feed>`;
+  assert.deepEqual(parseChannel(feed, 'lesch').map(({ title, text, sourceUrl }) => [title, text, sourceUrl]), [
+    ['Kometen & Co', 'Ein Video des Kanals „Terra X Lesch & Co“ vom 8. Dezember 2026.', 'https://www.youtube.com/watch?v=VAk-uyM8c0U'],
+  ]);
+  for (const { channel, topic } of Object.values(VIDEO_SOURCES)) if (channel) assert.ok(topic in TOPICS);
 });

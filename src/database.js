@@ -136,6 +136,9 @@ const migrations = [
   `ALTER TABLE cards ADD COLUMN image_checked INTEGER NOT NULL DEFAULT 0 CHECK (image_checked IN (0, 1));
    ALTER TABLE cards ADD COLUMN explanation TEXT;
    DELETE FROM meta WHERE key = 'facts_at_states';`,
+
+  // Videokarten sind Fakten mit Angaben zum Abspielen.
+  `ALTER TABLE cards ADD COLUMN video TEXT;`,
 ];
 
 export function openDatabase(dataDir, version = migrations.length) {

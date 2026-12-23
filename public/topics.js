@@ -168,3 +168,22 @@ export const PUZZLE_KINDS = {
   zeit: { name: 'Was war zuerst?', types: ['launch', 'launches', 'software', 'events', 'films', 'games'] },
   wissen: { name: 'Kunst, Bücher, Elemente', types: ['painting', 'author', 'element'] },
 };
+
+// Quellen für Videos, jede einzeln abschaltbar. Mit `channel` ist es ein YouTube-Kanal, dessen
+// Videos in YouTube öffnen, alle anderen spielt die App selbst ab. `skip` lässt Titel aus.
+export const VIDEO_SOURCES = {
+  terrax: { name: 'Terra X' },
+  planet: { name: 'Planet Wissen' },
+  kurzgesagt: { name: 'Dinge Erklärt – Kurzgesagt', channel: 'UCwRH985XgMYXQ6NxXDo8npw', topic: 'natur' },
+  lesch: { name: 'Terra X Lesch & Co', channel: 'UC5E9-r42JlymhLPnDv2wHuA', topic: 'natur', skip: /ganze doku/i },
+  maithink: { name: 'MAITHINK X', channel: 'UCyHDQ5C6z1NDmJ4g6SerW8g', topic: 'medizin' },
+  whatson: { name: 'Doktor Whatson', channel: 'UCesjlAoEgN_Sz_cKTvKEmmw', topic: 'natur' },
+  physik: { name: '100SekundenPhysik', channel: 'UCEJDM_70A2EiRqZ41l6bZlg', topic: 'natur' },
+  dorfuchs: { name: 'DorFuchs', channel: 'UC97dp7op_ZjSCNp3DRLGymQ', topic: 'mathe' },
+  breakinglab: { name: 'Breaking Lab', channel: 'UCE2hJ9CYR57BYhk3TjGVG6w', topic: 'tech' },
+  ct: { name: 'c’t 3003', channel: 'UC1t9VFj-O6YUDPQxaVg-NkQ', topic: 'it', skip: /c't 4004/i },
+  raumfahrt: { name: 'Senkrechtstarter', channel: 'UCxKve2IFHOPx7NR4BQw16zw', topic: 'weltraum', skip: /space news/i },
+  mrwissen: { name: 'MrWissen2go Geschichte', channel: 'UCsVWpmoRsNAWZb59b6Pt9Kg', topic: 'gesch' },
+  geschichtsfenster: { name: 'Geschichtsfenster', channel: 'UCaPghPJUFIHrClDy03FpB0A', topic: 'gesch' },
+  sommer: { name: 'Sommers Weltliteratur to go', channel: 'UCSa4RnmvfBbLgkEwqCUNGXQ', topic: 'lit' },
+};

@@ -8,6 +8,7 @@ Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ru
 - Jede vierte Karte ist ein Rätsel, von Hauptstädten über Zahlenreihen bis zum Buchstabensalat, die Auflösung erklärt mehr dazu
 - „Gefällt mir“ und „Weniger“ steuern die Themen, etwa jede fünfte Karte kommt trotzdem von woanders
 - Nach acht Karten schlägt die App eine Pause vor, der Abstand ist einstellbar
+- Ab und zu ein kurzes Video von Terra X oder Planet Wissen, das direkt auf der Karte läuft, oder eines aus ausgewählten YouTube-Kanälen, das in YouTube öffnet. Alles startet erst nach einem Tipp, jede Quelle ist einzeln abschaltbar
 - 31 Kategorien zum An- und Abschalten, von Weltraum und Dinosauriern über Kunst, Musik und Sport bis zu ungelösten Rätseln und Irrtümern
 - Rätselarten einzeln abschaltbar: Logik, Zahlen, Wörter, Flaggen, Länder, „Was war zuerst?“ sowie Kunst, Bücher und Elemente
 - Profile ohne Passwort, jedes mit eigenen Likes, Kategorien und gesehenen Karten
@@ -40,10 +41,13 @@ Die App braucht dafür eine HTTPS-Adresse, zum Beispiel über `tailscale serve`.
 | Exzellente und lesenswerte Artikel, dazu weltweit viel beachtete Themen | Faktenkarten |
 | Ausgewählte Jahrestage der Wikipedia | „Heute vor … Jahren“ |
 | Wikidata, Flaggen und Gemälde aus Wikimedia Commons | Quiz und Schätzfragen, dazu selbst berechnete Zahlen- und Logikrätsel |
+| Clips von Terra X auf Wikimedia Commons, die ein deutscher Wikipedia-Artikel zeigt (CC BY oder CC BY-SA) | Videos in der App |
+| Freie Clips von Planet Wissen (CC-Lizenz im Abspann) | Videos in der App |
+| Öffentliche Feeds ausgewählter YouTube-Kanäle, Liste in `public/topics.js` | Karten, die in YouTube öffnen |
 
 Keine KI schreibt oder ändert Texte. Die App kürzt nur an Satzgrenzen und lässt Klammern mit Lautschrift weg. Nennt Wikidata zu einer Frage widersprüchliche Werte, entsteht kein Rätsel daraus. Falsche Karten blendet das Warndreieck im eigenen Profil aus.
 
-Der Server prüft alle 15 Minuten den Vorrat und lädt nach. Beim ersten Start dauert es bis zu einer Stunde, bis alle Kategorien gefüllt sind. Likes, Gemerktes und Gesehenes bleiben in der Datenbank auf dem eigenen Server. Nach außen gehen nur Abrufe bei Wikipedia, Wikidata und Wikimedia Commons.
+Der Server prüft alle 15 Minuten den Vorrat und lädt nach. Beim ersten Start dauert es bis zu einer Stunde, bis alle Kategorien gefüllt sind. Likes, Gemerktes und Gesehenes bleiben in der Datenbank auf dem eigenen Server. Der Server ruft nur Wikipedia, Wikidata, Wikimedia Commons, Planet Wissen und YouTube ab. Das Handy selbst verbindet sich erst dann nach außen, wenn du ein Video startest oder einen Link öffnest.
 
 ## Aktualisieren
 

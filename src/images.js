@@ -22,7 +22,7 @@ export function imageType(bytes) {
 const EXPIRED = `SELECT card_id AS id FROM card_states GROUP BY card_id
   HAVING MAX(saved) = 0 AND MAX(seen_at) < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')`;
 // Vorab nur, was noch niemand gesehen hat. Alles andere lädt bei Bedarf.
-const UPCOMING = `SELECT id FROM cards WHERE image_url IS NOT NULL
+const UPCOMING = `SELECT id, image_url AS url FROM cards WHERE image_url IS NOT NULL
   AND id NOT IN (SELECT card_id FROM card_states WHERE seen_at IS NOT NULL OR reported = 1) ORDER BY RANDOM()`;
 
 /** Lädt Kartenbilder nacheinander und legt sie im Datenordner ab. */
@@ -32,10 +32,11 @@ export function createImages({ db, dataDir, fetchBytes, pauseMs = PAUSE_MS }) {
   const imageUrl = db.prepare('SELECT image_url AS url FROM cards WHERE id = ?');
   const running = new Map();
   let queue = Promise.resolve();
-  let blockedUntil = 0;
+  const blockedUntil = new Map(); // je Server
+  const isBlocked = (url) => Date.now() < (blockedUntil.get(new URL(url).host) ?? 0);
 
   async function download(id, url) {
-    if (Date.now() < blockedUntil) return null;
+    if (isBlocked(url)) return null;
     try {
       const bytes = await fetchBytes(url, MAX_BYTES);
       if (!imageType(bytes)) throw new Error('kein unterstütztes Bildformat');
@@ -45,7 +46,7 @@ export function createImages({ db, dataDir, fetchBytes, pauseMs = PAUSE_MS }) {
       return bytes;
     } catch (error) {
       if (error.status === 429) {
-        blockedUntil = Date.now() + Math.max(MIN_BLOCKED_MS, error.retryAfterMs ?? BLOCKED_MS);
+        blockedUntil.set(new URL(url).host, Date.now() + Math.max(MIN_BLOCKED_MS, error.retryAfterMs ?? BLOCKED_MS));
       }
       console.error(`Bild zu Karte ${id} nicht geladen: ${error.message}`);
       return null;
@@ -76,9 +77,8 @@ export function createImages({ db, dataDir, fetchBytes, pauseMs = PAUSE_MS }) {
     for (const { id } of db.prepare(EXPIRED).all()) {
       if (stored.has(String(id))) await rm(join(dir, String(id)), { force: true });
     }
-    for (const { id } of db.prepare(UPCOMING).all()) {
-      if (Date.now() < blockedUntil) return;
-      if (!stored.has(String(id))) await getImage(id);
+    for (const { id, url } of db.prepare(UPCOMING).all()) {
+      if (!stored.has(String(id)) && !isBlocked(url)) await getImage(id);
     }
   }
 

@@ -1,7 +1,7 @@
-import { PUZZLE_KINDS } from '../public/topics.js';
+import { PUZZLE_KINDS, VIDEO_SOURCES } from '../public/topics.js';
 import { pickCards, topicWeights } from './feed.js';
 import { articleTitle, articleUrl } from './sources/wikipedia.js';
-import { TOPICS, disabledPuzzles, disabledTopics, listProfiles, restEvery, saveSetting } from './profiles.js';
+import { TOPICS, disabledPuzzles, disabledTopics, disabledVideos, listProfiles, restEvery, saveSetting } from './profiles.js';
 
 const REST_CHOICES = [0, 5, 8, 15];
 const MAX_NAME = 30;
@@ -11,6 +11,7 @@ export class BadRequest extends Error {}
 /** Artikel, aus dem der Hintergrund zu einer Karte stammt. */
 function contextTitle(row) {
   if (row.puzzle) return JSON.parse(row.puzzle).about ?? null;
+  if (row.video) return JSON.parse(row.video).about ?? null;
   return articleTitle(row.source_url);
 }
 
@@ -19,10 +20,11 @@ const explanationText = (row) => JSON.parse(row.explanation ?? '[]').map(({ text
 const publicCard = (row) => ({
   id: row.id,
   topic: row.topic,
-  kind: row.kind,
+  kind: row.video ? 'video' : row.kind,
   title: row.title,
   text: row.text,
   puzzle: row.puzzle && JSON.parse(row.puzzle),
+  video: row.video && JSON.parse(row.video),
   image: row.image_url ? `/api/images/${row.id}` : null,
   credit: row.credit,
   licenseUrl: row.license_url,
@@ -118,6 +120,7 @@ export function createApi(db, loadContext, onTopicsChange) {
         weights: topicWeights(db, profile),
         disabledTopics: disabledTopics(db, profile),
         disabledPuzzles: disabledPuzzles(db, profile),
+        disabledVideos: disabledVideos(db, profile),
         saved: db.prepare(
           `SELECT id, title, source_url AS sourceUrl FROM card_states JOIN cards ON id = card_id
            WHERE profile_id = ? AND saved = 1 AND reported = 0 ORDER BY id DESC`,
@@ -177,7 +180,7 @@ export function createApi(db, loadContext, onTopicsChange) {
     },
 
     updateSettings(profile, body) {
-      const { restEvery: rest, disabledTopics: disabled, disabledPuzzles: puzzles } = body;
+      const { restEvery: rest, disabledTopics: disabled, disabledPuzzles: puzzles, disabledVideos: videos } = body;
       if (rest !== undefined && !REST_CHOICES.includes(rest)) throw new BadRequest('Unbekannter Pausenabstand');
       if (disabled !== undefined) {
         if (!Array.isArray(disabled) || !disabled.every((topic) => TOPICS.includes(topic))) {
@@ -185,15 +188,16 @@ export function createApi(db, loadContext, onTopicsChange) {
         }
         if (TOPICS.every((topic) => disabled.includes(topic))) throw new BadRequest('Eine Kategorie muss an bleiben');
       }
-      if (puzzles !== undefined && !(Array.isArray(puzzles) && puzzles.every((kind) => Object.hasOwn(PUZZLE_KINDS, kind)))) {
-        throw new BadRequest('Unbekannte Rätselart');
-      }
+      const areKeysOf = (list, known) => Array.isArray(list) && list.every((key) => Object.hasOwn(known, key));
+      if (puzzles !== undefined && !areKeysOf(puzzles, PUZZLE_KINDS)) throw new BadRequest('Unbekannte Rätselart');
+      if (videos !== undefined && !areKeysOf(videos, VIDEO_SOURCES)) throw new BadRequest('Unbekannte Videoquelle');
       if (rest !== undefined) saveSetting(db, profile, 'rest_every', rest);
       if (puzzles !== undefined) saveSetting(db, profile, 'disabled_puzzles', puzzles);
       if (disabled !== undefined) {
         saveSetting(db, profile, 'disabled_topics', disabled);
-        onTopicsChange();
       }
+      if (videos !== undefined) saveSetting(db, profile, 'disabled_videos', videos);
+      if (disabled !== undefined || videos !== undefined) onTopicsChange();
       return { ok: true };
     },
 

@@ -1,4 +1,4 @@
-import { PUZZLE_KINDS, TOPICS } from './topics.js';
+import { PUZZLE_KINDS, TOPICS, VIDEO_SOURCES } from './topics.js';
 import { createZoom } from './zoom.js';
 
 const AHEAD = 4;
@@ -52,7 +52,7 @@ function dateHtml({ eventDate }) {
 
 const topicHtml = (card) => `<p class="topic">
   <span class="badge ${card.topic}">${icon(TOPICS[card.topic].icon)}${TOPICS[card.topic].name}</span>
-  ${card.kind === 'fact' ? '' : '<span class="kind">Rätsel</span>'}</p>`;
+  ${card.puzzle ? '<span class="kind">Rätsel</span>' : card.video ? '<span class="kind">Video</span>' : ''}</p>`;
 
 function puzzleHtml({ kind, puzzle }) {
   if (kind === 'quiz') {
@@ -68,9 +68,32 @@ function puzzleHtml({ kind, puzzle }) {
     `<button type="button" data-bit="${bit}" aria-pressed="false"><b>0</b>${bit}</button>`).join('')}</div>`;
 }
 
+const PLAY = 'M8 5.5v13l11-6.5z';
+const isAndroid = /Android/.test(navigator.userAgent);
+
+/** Auf Android direkt in die YouTube-App, sonst und ohne die App auf die Webseite. */
+function youtubeUrl(id) {
+  const url = `https://www.youtube.com/watch?v=${id}`;
+  return isAndroid
+    ? `intent://www.youtube.com/watch?v=${id}#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=${encodeURIComponent(url)};end`
+    : url;
+}
+const youtubeLink = ({ youtube }, attributes, content) =>
+  `<a href="${escape(youtubeUrl(youtube))}"${isAndroid ? '' : ' target="_blank"'} rel="noopener noreferrer" ${attributes}>${content}</a>`;
+
+function videoHtml({ image, video }) {
+  const preview = image ? `<img src="${image}" alt="" decoding="async">` : '';
+  if (video.youtube) {
+    return `<div class="picture video">${preview}${youtubeLink(video, 'class="play" aria-label="In YouTube ansehen"', icon(PLAY))}</div>`;
+  }
+  const { seconds } = video;
+  const length = seconds ? `<span class="length">${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}</span>` : '';
+  return `<div class="picture video">${preview}<button type="button" class="play" aria-label="Video abspielen">${icon(PLAY)}</button>${length}</div>`;
+}
+
 function cardHtml(card) {
-  const picture = card.image
-    ? `<div class="picture${card.drawing ? ' whole' : ''}"><img src="${card.image}" alt="${card.kind === 'fact' ? '' : 'Bild zum Rätsel'}" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg>
+  const picture = card.video ? videoHtml(card) : card.image
+    ? `<div class="picture${card.drawing ? ' whole' : ''}"><img src="${card.image}" alt="${card.puzzle ? 'Bild zum Rätsel' : ''}" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg>
       <button type="button" class="enlarge" aria-label="Bild vergrößern">${icon('M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7')}</button></div>`
     : '';
   const source = card.sourceUrl ? `<p class="source">Quelle: ${link(card.sourceUrl, card.sourceName)}</p>` : '';
@@ -80,17 +103,20 @@ function cardHtml(card) {
   const explanation = card.explanation.map(({ title, url, text }) => `<p class="text">${
     card.explanation.length > 1 ? `<b>${escape(title)}:</b> ` : ''}${escape(text)}</p>
     <p class="source">${link(url, `Wikipedia, „${title}“, CC BY-SA 4.0, gekürzt`)}</p>`).join('');
-  const text = `<p class="text">${escape(card.text)}</p>${explanation}${context}${source}`;
-  const credit = card.credit && card.image
-    ? `<p class="source credit">Bild: ${card.licenseUrl ? link(card.licenseUrl, card.credit) : escape(card.credit)}</p>`
+  const { video } = card;
+  const youtube = video?.youtube ? youtubeLink(video, 'class="solid"', 'In YouTube ansehen') : '';
+  const textSource = video?.textUrl ? `<p class="source">Text: ${link(video.textUrl, video.textSource)}</p>` : '';
+  const text = `<p class="text">${escape(card.text)}</p>${youtube}${textSource}${explanation}${context}${source}`;
+  const credit = card.credit && (card.image || video)
+    ? `<p class="source credit">${video ? 'Video' : 'Bild'}: ${card.licenseUrl ? link(card.licenseUrl, card.credit) : escape(card.credit)}</p>`
     : '';
-  const body = card.kind === 'fact'
+  const body = !card.puzzle
     ? text
     : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}${credit}</div>`;
   return `${picture}<div class="content">
     ${topicHtml(card)}${dateHtml(card)}
     <h2${card.title.length > 75 ? ' class="long"' : ''}>${escape(card.title)}</h2>
-    ${body}${card.kind === 'fact' ? credit : ''}
+    ${body}${card.puzzle ? '' : credit}
     <div class="actions">
       <button type="button" data-action="like" aria-pressed="${card.opinion === 'like'}">${icon(HEART)}Gefällt mir</button>
       <button type="button" data-action="save" aria-pressed="${card.saved}">${icon('M6 3h12v18l-6-4.5L6 21z')}Merken</button>
@@ -115,15 +141,16 @@ function createElement(item) {
   const element = document.createElement('section');
   const { card } = item;
   if (card) {
-    element.className = `card ${card.kind === 'fact' ? card.topic : 'puzzle'}${card.image ? '' : ' no-picture'}`;
+    element.className = `card ${card.puzzle ? 'puzzle' : card.topic}${card.image || card.video ? '' : ' no-picture'}`;
     element.innerHTML = cardHtml(card);
     const image = $('.picture img', element);
     image?.addEventListener('load', () => {
       const ratio = image.naturalWidth / image.naturalHeight;
-      image.parentElement.classList.toggle('whole', card.drawing || ratio < 0.6 || ratio > 2.4);
+      image.parentElement.classList.toggle('whole', !card.video && (card.drawing || ratio < 0.6 || ratio > 2.4));
     });
     image?.addEventListener('error', () => {
-      if (card.kind !== 'fact') return replaceBroken(item);
+      if (card.puzzle) return replaceBroken(item);
+      if (card.video) return image.remove();
       image.parentElement.remove();
       $('.credit', element)?.remove();
       element.classList.add('no-picture');
@@ -243,6 +270,9 @@ function onScroll() {
   const index = items.findLastIndex((item) => item.element.offsetTop <= middle);
   if (index < 0 || index === current) return;
   current = index;
+  for (const video of feed.querySelectorAll('video')) {
+    if (!items[current].element.contains(video)) video.pause();
+  }
   markSeen();
   fill();
   const stats = $('.stats', items[current].element);
@@ -378,11 +408,30 @@ function onPictureTap(picture, item) {
   if (item.card.opinion !== 'like') change(item, { opinion: 'like' });
 }
 
+/** Erst jetzt lädt der Browser etwas vom Server des Senders. */
+function playVideo(picture, { files }) {
+  const player = document.createElement('video');
+  Object.assign(player, { controls: true, playsInline: true, autoplay: true });
+  for (const { url, type } of files) {
+    player.append(Object.assign(document.createElement('source'), { src: url, type }));
+  }
+  // Der letzte Fehler heißt: Keine der Fassungen ließ sich abspielen.
+  player.lastChild.addEventListener('error', () => {
+    picture.innerHTML = '<p>Das Video ist gerade nicht erreichbar.</p>';
+  });
+  picture.replaceChildren(player);
+  player.focus();
+}
+
 feed.addEventListener('scroll', onScroll, { passive: true });
 feed.addEventListener('click', ({ target }) => {
   const item = itemOf(target);
   if (!item) return;
   const picture = target.closest('.picture');
+  if (picture && item.card.video) {
+    if (item.card.video.files && $('.play', picture)) playVideo(picture, item.card.video);
+    return;
+  }
   if (target.closest('.enlarge')) return enlarge(picture, item);
   if (picture) return onPictureTap(picture, item);
   const button = target.closest('button');
@@ -442,7 +491,7 @@ function groupHtml([group, topics], enabled, weights, open) {
 }
 
 async function showTaste() {
-  const { weights, disabledTopics, disabledPuzzles, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
+  const { weights, disabledTopics, disabledPuzzles, disabledVideos, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
   const enabled = Object.keys(TOPICS).filter((topic) => !disabledTopics.includes(topic));
   const max = Math.max(...enabled.map((topic) => weights[topic]));
   const open = [...document.querySelectorAll('#bars [open]')].map((details) => details.dataset.group);
@@ -451,8 +500,14 @@ async function showTaste() {
   for (const topic of enabled) {
     $(`#bars .${topic}`).style.width = `${weights[topic] / max * 100}%`;
   }
-  $('#puzzles').innerHTML = Object.entries(PUZZLE_KINDS).map(([kind, { name }]) =>
-    `<label><input type="checkbox" data-puzzle="${kind}"${disabledPuzzles.includes(kind) ? '' : ' checked'}>${name}</label>`).join('');
+  const choices = (name, all, disabled) => all.map(([key, entry]) =>
+    `<label><input type="checkbox" data-${name}="${key}"${disabled.includes(key) ? '' : ' checked'}>${entry.name}</label>`).join('');
+  $('#puzzles').innerHTML = choices('puzzle', Object.entries(PUZZLE_KINDS), disabledPuzzles);
+  const videos = Object.entries(VIDEO_SOURCES);
+  $('#videos').innerHTML = choices('video', videos.filter(([, { channel }]) => !channel), disabledVideos);
+  $('#channels').innerHTML = choices('video', videos.filter(([, { channel }]) => channel), disabledVideos);
+  $('#all-videos').dataset.on = disabledVideos.length > 0;
+  $('#all-videos').textContent = disabledVideos.length ? 'Alle einschalten' : 'Alle ausschalten';
   const list = (cards) => `<ul>${cards.map(({ title, sourceUrl }) =>
     `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`;
   $('#saved').innerHTML = saved.length ? list(saved) : '<p>Noch nichts gemerkt.</p>';
@@ -496,6 +551,25 @@ $('#puzzles').addEventListener('change', async ({ target }) => {
     target.checked = !target.checked;
     report(error);
   }
+});
+async function saveVideos() {
+  try {
+    await api('/api/settings', { disabledVideos: unchecked('video') });
+    reroll();
+  } catch (error) {
+    report(error);
+  }
+  await showTaste().catch(report);
+}
+for (const id of ['#videos', '#channels']) {
+  $(id).addEventListener('change', async ({ target }) => {
+    await saveVideos();
+    $(`[data-video=${target.dataset.video}]`).focus();
+  });
+}
+$('#all-videos').addEventListener('click', ({ target }) => {
+  for (const box of document.querySelectorAll('[data-video]')) box.checked = target.dataset.on === 'true';
+  saveVideos();
 });
 $('#rest').addEventListener('change', async ({ target }) => {
   try {
