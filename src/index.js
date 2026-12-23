@@ -28,7 +28,7 @@ const http = createHttp({
 const images = createImages({ db, dataDir, fetchBytes: http.bytes });
 const wikipedia = createWikipedia(http);
 const refill = createRefill({
-  db, wikipedia, wikidata: createWikidata(http), afterRun: images.maintain,
+  db, wikipedia, wikidata: createWikidata(http, wikipedia), afterRun: images.maintain,
 });
 
 const server = createApp({

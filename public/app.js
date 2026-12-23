@@ -1,4 +1,4 @@
-import { TOPICS } from './topics.js';
+import { PUZZLE_KINDS, TOPICS } from './topics.js';
 
 const AHEAD = 4;
 const RETRY_MS = 15_000;
@@ -65,7 +65,7 @@ function puzzleHtml({ kind, puzzle }) {
 
 function cardHtml(card) {
   const picture = card.image
-    ? `<div class="picture"><img src="${card.image}" alt="" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
+    ? `<div class="picture"><img src="${card.image}" alt="${card.kind === 'fact' ? '' : 'Bild zum Rätsel'}" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
     : '';
   const source = card.sourceUrl ? `<p class="source">Quelle: ${link(card.sourceUrl, card.sourceName)}</p>` : '';
   const context = card.hasContext
@@ -76,11 +76,11 @@ function cardHtml(card) {
     : '';
   const body = card.kind === 'fact'
     ? text
-    : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}</div>`;
+    : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}${credit}</div>`;
   return `${picture}<div class="content">
     ${topicHtml(card)}${dateHtml(card)}
     <h2${card.title.length > 75 ? ' class="long"' : ''}>${escape(card.title)}</h2>
-    ${body}${credit}
+    ${body}${card.kind === 'fact' ? credit : ''}
     <div class="actions">
       <button type="button" data-action="like" aria-pressed="${card.opinion === 'like'}">${icon(HEART)}Gefällt mir</button>
       <button type="button" data-action="save" aria-pressed="${card.saved}">${icon('M6 3h12v18l-6-4.5L6 21z')}Merken</button>
@@ -95,6 +95,9 @@ const REST_HTML = `<div class="content"><h2>Kurz aufschauen?</h2><p class="text 
   <button type="button" class="solid" data-next>Weiter</button></div>`;
 const EMPTY_HTML = `<div class="content"><h2>Nachschub ist unterwegs</h2>
   <p class="text">Der Server holt gerade neue Karten. Sie erscheinen hier von selbst.</p></div>`;
+const BROKEN_HTML = `<div class="content"><h2>Bild nicht geladen</h2>
+  <p class="text">Ohne Bild lässt sich dieses Rätsel nicht lösen.</p>
+  <button type="button" class="solid" data-next>Weiter</button></div>`;
 const OFFLINE_HTML = `<div class="content"><h2>Keine Verbindung zum Server</h2>
   <p class="text">Prüfe, ob du im Heimnetz oder über Tailscale verbunden bist. Die App versucht es von selbst weiter.</p></div>`;
 
@@ -110,6 +113,7 @@ function createElement(item) {
       image.parentElement.classList.toggle('whole', ratio < 0.6 || ratio > 2.4);
     });
     image?.addEventListener('error', () => {
+      if (card.kind !== 'fact') return replaceBroken(item);
       image.parentElement.remove();
       $('.credit', element)?.remove();
       element.classList.add('no-picture');
@@ -120,6 +124,18 @@ function createElement(item) {
   }
   item.element = element;
   return element;
+}
+
+// Ohne sein Bild ist ein Bilderrätsel nicht lösbar.
+function replaceBroken(item) {
+  const index = items.indexOf(item);
+  if (index > current) {
+    items.splice(index, 1);
+    item.element.remove();
+    return;
+  }
+  item.element.className = 'card notice no-picture';
+  item.element.innerHTML = BROKEN_HTML;
 }
 
 /* ---------- Nachschub ---------- */
@@ -384,23 +400,36 @@ addEventListener('keydown', (event) => {
 
 /* ---------- Dein Geschmack ---------- */
 
-async function showTaste() {
-  const { weights, disabledTopics, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
-  const enabled = Object.keys(TOPICS).filter((topic) => !disabledTopics.includes(topic));
+const percent = (share) => `${Math.round(share * 100)} Prozent`;
+
+function groupHtml([group, topics], enabled, weights, open) {
   const total = enabled.reduce((sum, topic) => sum + weights[topic], 0);
+  const on = topics.filter((topic) => enabled.includes(topic));
+  // Die letzte Kategorie bleibt an, sonst wäre der Feed leer.
+  const locked = on.length === enabled.length;
+  const rows = topics.map((topic) => {
+    const checked = on.includes(topic);
+    const bar = checked ? `<i class="${topic}" role="img" aria-label="${percent(weights[topic] / total)}"></i>` : '<small>ausgeblendet</small>';
+    return `<div class="bar"><label><input type="checkbox" data-topic="${topic}"${checked ? ' checked' : ''}${checked && enabled.length === 1 ? ' disabled' : ''}>${TOPICS[topic].name}</label><span>${bar}</span></div>`;
+  });
+  return `<details class="group" data-group="${group}"${open ? ' open' : ''}>
+    <summary>${group}<small>${on.length} von ${topics.length} an</small></summary>
+    <button type="button" data-all="${on.length < topics.length}"${on.length === topics.length && locked ? ' disabled' : ''}>${on.length < topics.length ? 'Alle einschalten' : 'Alle ausschalten'}</button>
+    ${rows.join('')}</details>`;
+}
+
+async function showTaste() {
+  const { weights, disabledTopics, disabledPuzzles, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
+  const enabled = Object.keys(TOPICS).filter((topic) => !disabledTopics.includes(topic));
   const max = Math.max(...enabled.map((topic) => weights[topic]));
-  $('#bars').innerHTML = Object.entries(TOPICS).map(([topic, { name }]) => {
-    const on = enabled.includes(topic);
-    // Die letzte Kategorie bleibt an, sonst wäre der Feed leer.
-    const locked = on && enabled.length === 1;
-    const bar = on
-      ? `<i class="${topic}" role="img" aria-label="${Math.round(weights[topic] / total * 100)} Prozent"></i>`
-      : '<small>ausgeblendet</small>';
-    return `<div class="bar"><label><input type="checkbox" data-topic="${topic}"${on ? ' checked' : ''}${locked ? ' disabled' : ''}>${name}</label><span>${bar}</span></div>`;
-  }).join('');
+  const open = [...document.querySelectorAll('#bars [open]')].map((details) => details.dataset.group);
+  const groups = Object.entries(Object.groupBy(Object.keys(TOPICS), (topic) => TOPICS[topic].group));
+  $('#bars').innerHTML = groups.map((entry) => groupHtml(entry, enabled, weights, open.includes(entry[0]))).join('');
   for (const topic of enabled) {
     $(`#bars .${topic}`).style.width = `${weights[topic] / max * 100}%`;
   }
+  $('#puzzles').innerHTML = Object.entries(PUZZLE_KINDS).map(([kind, { name }]) =>
+    `<label><input type="checkbox" data-puzzle="${kind}"${disabledPuzzles.includes(kind) ? '' : ' checked'}>${name}</label>`).join('');
   const list = (cards) => `<ul>${cards.map(({ title, sourceUrl }) =>
     `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`;
   $('#saved').innerHTML = saved.length ? list(saved) : '<p>Noch nichts gemerkt.</p>';
@@ -415,14 +444,30 @@ $('#close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', ({ target }) => {
   if (target === dialog) dialog.close();
 });
-$('#bars').addEventListener('change', async ({ target }) => {
-  const { topic } = target.dataset;
-  const disabledTopics = [...document.querySelectorAll('#bars [data-topic]:not(:checked)')].map((box) => box.dataset.topic);
+const unchecked = (name) => [...document.querySelectorAll(`[data-${name}]:not(:checked)`)].map((box) => box.dataset[name]);
+
+async function saveTopics(focus) {
   try {
-    await api('/api/settings', { disabledTopics });
+    await api('/api/settings', { disabledTopics: unchecked('topic') });
     reroll();
-    await showTaste();
-    $(`[data-topic=${topic}]`).focus();
+  } catch (error) {
+    report(error);
+  }
+  await showTaste().catch(report); // Zeigt nach einem Fehler wieder den gespeicherten Stand.
+  $(focus)?.focus();
+}
+
+$('#bars').addEventListener('change', ({ target }) => saveTopics(`[data-topic=${target.dataset.topic}]`));
+$('#bars').addEventListener('click', ({ target }) => {
+  if (!('all' in target.dataset)) return;
+  const group = target.closest('details');
+  for (const box of group.querySelectorAll('[data-topic]')) box.checked = target.dataset.all === 'true';
+  saveTopics(`[data-group="${group.dataset.group}"] button`);
+});
+$('#puzzles').addEventListener('change', async ({ target }) => {
+  try {
+    await api('/api/settings', { disabledPuzzles: unchecked('puzzle') });
+    reroll();
   } catch (error) {
     target.checked = !target.checked;
     report(error);

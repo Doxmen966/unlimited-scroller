@@ -5,6 +5,17 @@ const SOURCE = 'Wikidata (CC0)';
 
 const GERMAN_ARTICLE = `?article schema:about ?item; schema:isPartOf <https://de.wikipedia.org/>; schema:name ?title.`;
 
+// Ohne diesen Hinweis braucht der Dienst für große Klassen wie Filme zu lange.
+const IN_ORDER = 'hint:Query hint:optimizer "None".';
+
+const PAINTERS = [
+  'Vincent van Gogh', 'Leonardo da Vinci', 'Rembrandt van Rijn', 'Jan Vermeer', 'Claude Monet', 'Edvard Munch',
+  'Gustav Klimt', 'Caspar David Friedrich', 'Sandro Botticelli', 'Raffael', 'Tizian', 'Caravaggio', 'Diego Velázquez',
+  'Francisco de Goya', 'Paul Cézanne', 'Paul Gauguin', 'Édouard Manet', 'Albrecht Dürer', 'Hieronymus Bosch',
+  'Pieter Bruegel der Ältere', 'Jan van Eyck', 'Peter Paul Rubens', 'Eugène Delacroix', 'William Turner',
+  'Pierre-Auguste Renoir', 'Edgar Degas', 'Franz Marc', 'Georges Seurat',
+];
+
 const QUERIES = {
   states: `SELECT ?item ?title ?population ?area ?capital WHERE {
     ?item wdt:P31 wd:Q3624078; wdt:P1082 ?population; wdt:P2046 ?area; wdt:P36 ?c.
@@ -24,7 +35,25 @@ const QUERIES = {
   software: `SELECT ?item ?title ?date WHERE {
     VALUES ?class { wd:Q9143 wd:Q9135 wd:Q473708 }
     ?item wdt:P31 ?class; wdt:P571 ?date; wikibase:sitelinks ?links. FILTER(?links >= 40) ${GERMAN_ARTICLE} }`,
+  flags: `SELECT ?item ?title ?file WHERE {
+    ?item wdt:P31 wd:Q3624078; wdt:P41 ?file. FILTER NOT EXISTS { ?item wdt:P576 [] } ${GERMAN_ARTICLE} }`,
+  paintings: `SELECT ?item ?title ?who ?file WHERE {
+    VALUES ?who { ${PAINTERS.map((name) => `"${name}"@de`).join(' ')} }
+    ?painter rdfs:label ?who; wdt:P106 wd:Q1028181.
+    ?item wdt:P170 ?painter; wdt:P31 wd:Q3305213; wikibase:sitelinks ?links; wdt:P18 ?file.
+    FILTER(?links >= 10) ${GERMAN_ARTICLE} }`,
+  books: `SELECT ?item ?title ?who WHERE { ${IN_ORDER}
+    VALUES ?class { wd:Q7725634 wd:Q47461344 wd:Q8261 }
+    ?item wdt:P31 ?class; wikibase:sitelinks ?links. FILTER(?links >= 40)
+    ?item wdt:P50 ?author. ${GERMAN_ARTICLE} ?author rdfs:label ?who. FILTER(LANG(?who) = "de") }`,
+  films: `SELECT ?item ?title ?date WHERE { ${IN_ORDER}
+    ?item wdt:P31 wd:Q11424; wikibase:sitelinks ?links. FILTER(?links >= 70) ?item wdt:P577 ?date. ${GERMAN_ARTICLE} }`,
+  games: `SELECT ?item ?title ?date WHERE { ${IN_ORDER}
+    ?item wdt:P31 wd:Q7889; wikibase:sitelinks ?links. FILTER(?links >= 35) ?item wdt:P577 ?date. ${GERMAN_ARTICLE} }`,
 };
+
+// Filme und Spiele erscheinen je Land an anderen Tagen. Gefragt ist das erste Mal.
+const FIRST_DATE = ['films', 'games'];
 
 // Weltweit beachtete Themen ergänzen die Listen ausgezeichneter Artikel, damit
 // der Vorrat groß bleibt. Jede Zeile: Thema, Mindestzahl an Sprachversionen, Klassen.
@@ -37,20 +66,53 @@ const NOTABLE = [
   ['geo', 20, ['Q8072', 'Q8514', 'Q34038', 'Q35509', 'Q35666']], // Vulkan, Wüste, Wasserfall, Höhle, Gletscher
   ['geo', 20, ['Q46169']], // Nationalpark
   ['natur', 25, ['Q12089225']], // Mineral
-  ['natur', 25, ['Q318', 'Q523']], // Galaxie, Stern
-  ['tech', 20, ['Q26529', 'Q40218']], // Raumsonde, Raumschiff
+  ['weltraum', 25, ['Q318', 'Q523']], // Galaxie, Stern
+  ['weltraum', 20, ['Q26529', 'Q40218']], // Raumsonde, Raumschiff
+  ['tiere', 40, ['Q55983715']], // Lebewesen mit gemeinsamem Trivialnamen
+  ['urzeit', 25, ['Q23038290']], // fossiles Taxon
+  ['medizin', 60, ['Q12136', 'Q112193867', 'Q929833']], // Krankheit
+  ['mathe', 30, ['Q65943', 'Q24034552']], // Satz, Begriff
+  ['wetter', 15, ['Q8092', 'Q8094', 'Q79602']], // Wirbelsturm, Wind, Zyklon
   ['tech', 20, ['Q15056993']], // Luftfahrzeugfamilie
-  ['gesch', 25, ['Q839954']], // Archäologische Stätte
+  ['arch', 25, ['Q839954']], // Archäologische Stätte
   ['gesch', 35, ['Q3024240', 'Q15661340']], // historischer Staat, historische Stadt
   ['gesch', 35, ['Q198']], // Krieg
+  ['mythen', 30, ['Q22989102', 'Q4271324']], // griechische Gottheit, mythische Figur
+  ['sprache', 60, ['Q34770', 'Q8192', 'Q9779']], // Sprache, Schrift, Alphabet
+  ['psycho', 35, ['Q12135', 'Q175854', 'Q9415']], // psychische Störung, Phobie, Emotion
+  ['wirtschaft', 60, ['Q4830453', 'Q891723', 'Q6881511']], // Unternehmen
+  ['wirtschaft', 45, ['Q8142']], // Währung
+  ['kunst', 20, ['Q3305213']], // Gemälde
+  ['kunst', 30, ['Q32880', 'Q968159']], // Baustil, Kunstströmung
+  ['bau', 35, ['Q11303', 'Q12518', 'Q16560', 'Q23413', 'Q12280']], // Wolkenkratzer, Turm, Palast, Burg, Brücke
+  ['musik', 25, ['Q110295396', 'Q34379']], // Musikinstrument
+  ['musik', 45, ['Q482994', 'Q105543609', 'Q188451']], // Album, Komposition, Genre
+  ['film', 60, ['Q11424']], // Film
+  ['film', 50, ['Q5398426']], // Fernsehserie
+  ['lit', 45, ['Q7725634', 'Q8261', 'Q47461344']], // literarisches Werk, Roman
+  ['spiele', 35, ['Q7889', 'Q11410', 'Q131436']], // Videospiel, Spiel, Brettspiel
+  ['essen', 25, ['Q746549', 'Q2095', 'Q10943', 'Q154', 'Q1778821']], // Gericht, Nahrung, Käse, alkoholisches Getränk
+  ['sport', 30, ['Q31629', 'Q349', 'Q18608583']], // Sportart, wiederkehrende Sportveranstaltung
+  ['auto', 25, ['Q3231690', 'Q786820', 'Q59773381']], // Automodell, Automobilhersteller
+  // Mit Erfinder, sonst wäre jedes Gerät dabei: Erfindung, Marke, Warenzeichen, Gerät, Werkzeug …
+  ['erfindung', 12, ['Q12579633', 'Q431289', 'Q167270', 'Q63981612', 'Q11019', 'Q39546', 'Q1183543', 'Q2424752', 'Q11016'], 'P31', '?item wdt:P61 [].'],
+  // Personen nach Tätigkeit: Naturwissenschaft und Mathematik, Entdecker und Erfinder, Malerei, Dichtung, Musik.
+  ['personen', 100, ['Q169470', 'Q593644', 'Q864503', 'Q11063', 'Q170790'], 'P106'],
+  ['personen', 100, ['Q11900058', 'Q205375'], 'P106'],
+  ['personen', 130, ['Q1028181', 'Q214917', 'Q49757'], 'P106'],
+  ['personen', 120, ['Q36834'], 'P106'],
+  ['philo', 90, ['Q4964182'], 'P106'],
 ];
 
-const notableQuery = (links, classes) => `SELECT DISTINCT ?title WHERE {
+const notableQuery = ([, links, classes, property = 'P31', extra = '']) => `SELECT DISTINCT ?title WHERE { ${IN_ORDER}
   VALUES ?class { ${classes.map((id) => `wd:${id}`).join(' ')} }
-  ?item wdt:P31 ?class; wikibase:sitelinks ?links. FILTER(?links >= ${links}) ${GERMAN_ARTICLE} }`;
+  ?item wdt:${property} ?class; wikibase:sitelinks ?links. FILTER(?links >= ${links}) ${extra} ${GERMAN_ARTICLE} }`;
 
 // Hauptstadt umstritten oder nicht gleich Regierungssitz: kein faires Rätsel.
 const DISPUTED_CAPITAL = new Set(['Q801', 'Q219060', 'Q750', 'Q55', 'Q258', 'Q854', 'Q1008', 'Q962', 'Q924']);
+
+// Flaggen, die sich höchstens im Farbton oder Seitenverhältnis unterscheiden.
+const SIMILAR_FLAGS = [['Q218', 'Q657'], ['Q252', 'Q235'], ['Q32', 'Q55']];
 
 const itemUrl = (id) => `https://www.wikidata.org/wiki/${id}`;
 const cleanTitle = (title) => title.replace(/ \([^)]*\)$/, '');
@@ -70,12 +132,23 @@ export function unambiguous(rows) {
   return [...items.values()].filter((item) => !item.conflict);
 }
 
+/** Behält je Objekt nur das früheste Jahr. */
+export function earliestYear(rows) {
+  const items = new Map();
+  for (const row of rows) {
+    const known = items.get(row.id);
+    if (!known || row.year < known.year) items.set(row.id, row);
+  }
+  return [...items.values()];
+}
+
 const parseRows = (json) => json.results.bindings.map((binding) => {
   const row = {};
   for (const [key, { value }] of Object.entries(binding)) {
     if (key === 'item') row.id = value.split('/').at(-1);
     else if (key === 'date') row.year = value.startsWith('-') ? NaN : Number(value.slice(0, 4));
     else if (['population', 'area', 'height', 'number'].includes(key)) row[key] = Number(value);
+    else if (key === 'file') row.file = decodeURIComponent(value.split('/').at(-1)).replaceAll('_', ' ');
     else row[key] = value;
   }
   return row;
@@ -118,6 +191,10 @@ function calculated(topic, key, article, options, correct, title, text) {
     puzzle: { options: options.map(String), answer: options.indexOf(correct), about: article },
   };
 }
+
+const withImage = ({ imageUrl, credit, licenseUrl }, puzzle) => ({ ...puzzle, imageUrl, credit, licenseUrl });
+
+const NAMES = ['Ada', 'Ben', 'Clara', 'David', 'Emma', 'Finn', 'Greta', 'Hugo', 'Ida', 'Jonas', 'Karla', 'Leo', 'Mira', 'Nils', 'Olga', 'Paul'];
 
 const prime = (index) => {
   let found = 0;
@@ -164,16 +241,86 @@ const generators = {
       `${pair.map((state) => `${state.title}: ${format(Math.round(state.area))} km²`).join('. ')}.`);
   },
 
-  letters({ states }, rng) {
-    const usable = states.filter(({ title }) => /^\p{L}{5,11}$/u.test(title));
+  letters({ states, elements }, rng) {
+    const [topic, words, question] = elements?.length && rng() < 0.4
+      ? ['natur', elements, 'Welches chemische Element'] : ['geo', states, 'Welches Land'];
+    const usable = words.filter(({ title }) => /^\p{L}{5,11}$/u.test(title));
     if (!usable.length) return null;
-    const state = random(usable, rng);
-    const others = choose(usable, 3, rng, (other) => other !== state
-      && Math.abs(other.title.length - state.title.length) <= 1);
-    const mixed = shuffle([...state.title.toUpperCase()], rng).join(' ');
-    if (!others || mixed.replaceAll(' ', '') === state.title.toUpperCase()) return null;
-    return quiz('geo', `letters:${state.id}`, state, shuffle([state, ...others], rng).map(({ title }) => title), state.title,
-      `Buchstabensalat: Welches Land steckt in ${mixed}?`, `Richtig sortiert ergibt das ${state.title}.`);
+    const word = random(usable, rng);
+    const others = choose(usable, 3, rng, (other) => other !== word
+      && Math.abs(other.title.length - word.title.length) <= 1);
+    const mixed = shuffle([...word.title.toUpperCase()], rng).join(' ');
+    if (!others || mixed.replaceAll(' ', '') === word.title.toUpperCase()) return null;
+    return quiz(topic, `letters:${word.id}`, word, shuffle([word, ...others], rng).map(({ title }) => title), word.title,
+      `Buchstabensalat: ${question} steckt in ${mixed}?`, `Richtig sortiert ergibt das ${word.title}.`);
+  },
+
+  flag({ flags }, rng) {
+    const flag = random(flags, rng);
+    const others = choose(flags, 3, rng, (other) => other !== flag
+      && !SIMILAR_FLAGS.some((pair) => pair.includes(flag.id) && pair.includes(other.id)));
+    if (!others) return null;
+    return withImage(flag, quiz('geo', `flag:${flag.id}`, flag, shuffle([flag, ...others], rng).map(({ title }) => title), flag.title,
+      'Zu welchem Land gehört diese Flagge?', `Das ist die Flagge dieses Landes: ${flag.title}.`));
+  },
+
+  painting({ paintings }, rng) {
+    const painting = random(paintings, rng);
+    const others = choose([...new Set(paintings.map(({ who }) => who))], 3, rng, (who) => who !== painting.who);
+    if (!others) return null;
+    return withImage(painting, quiz('kunst', `painting:${painting.id}`, painting, shuffle([painting.who, ...others], rng), painting.who,
+      'Wer hat dieses Bild gemalt?', `„${cleanTitle(painting.title)}“ stammt von ${painting.who}.`));
+  },
+
+  author({ books }, rng) {
+    // Bei „Der Medicus (Noah Gordon)“ stünde die Lösung sonst schon in der Frage.
+    const book = random(books, rng);
+    const name = cleanTitle(book.title);
+    if (book.who.split(' ').some((part) => part.length > 3 && name.includes(part))) return null;
+    const others = choose([...new Set(books.map(({ who }) => who))], 3, rng, (who) => who !== book.who);
+    if (!others) return null;
+    return quiz('lit', `author:${book.id}`, book, shuffle([book.who, ...others], rng), book.who,
+      `Von wem stammt „${name}“?`, `„${name}“ stammt von ${book.who}.`);
+  },
+
+  films: ({ films }, rng) => earliest('film', 'films', films, 'Welcher Film ist am ältesten?', 5, rng),
+  games: ({ games }, rng) => earliest('spiele', 'games', games, 'Welches Videospiel ist am ältesten?', 3, rng),
+
+  /** Reihenfolge aus Vergleichen. Die Hinweise verketten alle Personen, also gibt es genau eine Lösung. */
+  order(_, rng) {
+    const names = choose(NAMES, 5, rng); // von alt nach jung
+    const hints = shuffle([0, 1, 2, 3], rng).map((index) => (rng() < 0.5
+      ? `${names[index]} ist älter als ${names[index + 1]}.`
+      : `${names[index + 1]} ist jünger als ${names[index]}.`));
+    const [place, question] = random([[0, 'am ältesten'], [1, 'am zweitältesten'], [2, 'genau in der Mitte'], [4, 'am jüngsten']], rng);
+    const wrong = choose(names, 3, rng, (name) => name !== names[place]);
+    return calculated('mathe', `order:${names.join('-')}-${place}`, 'Logical', shuffle([names[place], ...wrong], rng), names[place],
+      `${hints.join(' ')} Wer ist ${question}?`, `Von alt nach jung: ${names.join(', ')}.`);
+  },
+
+  /** Ritter sagen immer die Wahrheit, Schurken lügen immer. Gestellt wird nur, was genau eine Lösung hat. */
+  knights(_, rng) {
+    const [a, b] = choose(NAMES, 2, rng);
+    const statements = (self, other) => [
+      [`${other} ist ein Schurke.`, (me, you) => !you],
+      [`${other} ist ein Ritter.`, (me, you) => you],
+      ['Wir sind beide Schurken.', (me, you) => !me && !you],
+      ['Wir sind vom selben Schlag.', (me, you) => me === you],
+      ['Mindestens einer von uns ist ein Schurke.', (me, you) => !me || !you],
+      ['Genau einer von uns ist ein Ritter.', (me, you) => me !== you],
+    ];
+    const [first, firstTrue] = random(statements(a, b), rng);
+    const [second, secondTrue] = random(statements(b, a), rng);
+    const cases = [[true, true], [true, false], [false, true], [false, false]];
+    const solutions = cases.filter(([x, y]) => firstTrue(x, y) === x && secondTrue(y, x) === y);
+    if (solutions.length !== 1) return null;
+    const label = ([x, y]) => (x === y ? `Beide sind ${x ? 'Ritter' : 'Schurken'}`
+      : `${a} ist ${x ? 'Ritter' : 'Schurke'}, ${b} ist ${y ? 'Ritter' : 'Schurke'}`);
+    const kindOf = (value) => (value ? 'wahr' : 'gelogen');
+    const [x, y] = solutions[0];
+    return calculated('mathe', `knights:${a}-${b}-${first}-${second}`, 'Ritter und Knappen', cases.map(label), label([x, y]),
+      `Ritter sagen immer die Wahrheit, Schurken lügen immer. ${a}: „${first}“ ${b}: „${second}“ Wer ist was?`,
+      `${label([x, y])}. Nur so passt alles: Der Satz von ${a} ist ${kindOf(x)}, der von ${b} ist ${kindOf(y)}.`);
   },
 
   hex(_, rng) {
@@ -193,7 +340,7 @@ const generators = {
     const step = Math.max(2, Math.round((answer - shown[4]) / 3));
     const wrong = choose([answer + step, answer - step, answer + 2 * step, answer + 1, answer - 1], 3, rng, (value) => value > shown[4]);
     if (!wrong) return null;
-    return calculated('natur', `sequence:${article}-${start}`, article, shuffle([answer, ...wrong], rng), answer,
+    return calculated('mathe', `sequence:${article}-${start}`, article, shuffle([answer, ...wrong], rng), answer,
       `Wie geht es weiter? ${shown.join(', ')}, …`, `Als Nächstes kommt ${answer}. Das sind ${name}.`);
   },
 
@@ -235,10 +382,10 @@ const generators = {
       `${element.symbol} steht für ${cleanTitle(element.title)}, das Element mit der Ordnungszahl ${element.number}.`);
   },
 
-  launch: ({ launches }, rng) => year('tech', 'launch', launches, (name) => `In welchem Jahr startete diese Mission: ${name}?`,
+  launch: ({ launches }, rng) => year('weltraum', 'launch', launches, (name) => `In welchem Jahr startete diese Mission: ${name}?`,
     (_, value) => `Der Start war im Jahr ${value}.`, rng),
 
-  launchOrder: ({ launches }, rng) => earliest('tech', 'launches', launches, 'Was flog zuerst ins All?', 4, rng),
+  launchOrder: ({ launches }, rng) => earliest('weltraum', 'launches', launches, 'Was flog zuerst ins All?', 4, rng),
   software: ({ software }, rng) => earliest('it', 'software', software, 'Was gab es zuerst?', 5, rng),
   events: ({ events }, rng) => earliest('gesch', 'events', events, 'Was geschah zuerst?', 30, rng),
 
@@ -291,6 +438,7 @@ const NEEDS = {
   country: 'states', compare: 'states', letters: 'states', capital: 'states', population: 'states', area: 'states',
   mountain: 'mountains', element: 'elements', launch: 'launches', launchOrder: 'launches',
   software: 'software', events: 'events',
+  flag: 'flags', painting: 'paintings', author: 'books', films: 'films', games: 'games',
 };
 
 export const PUZZLE_TYPES = Object.keys(generators);
@@ -302,16 +450,30 @@ export function makePuzzle(type, facts, rng = Math.random) {
   return generators[type](facts, rng);
 }
 
-export function createWikidata(http) {
+export function createWikidata(http, { images }) {
   const sparql = async (query) =>
     parseRows(await http.json(`${ENDPOINT}?${new URLSearchParams({ format: 'json', query })}`));
+
+  // Nur gemeinfreie Bilder: Ihr Nachweis darf erst mit der Lösung erscheinen, denn er verrät sie oft.
+  async function addImages(rows) {
+    const found = await images(rows.map(({ file }) => file));
+    return rows.flatMap(({ file, ...row }) => {
+      const image = found.get(file);
+      return image?.isFree ? [{ ...row, imageUrl: image.imageUrl, credit: image.credit, licenseUrl: image.licenseUrl }] : [];
+    });
+  }
+
   return {
     factNames: Object.keys(QUERIES),
-    facts: async (name) => unambiguous(await sparql(QUERIES[name])),
-    notableCount: NOTABLE.length,
-    async notableArticles(index) {
-      const [topic, links, classes] = NOTABLE[index];
-      return (await sparql(notableQuery(links, classes))).map(({ title }) => ({ title, topic }));
+    async facts(name) {
+      const rows = await sparql(QUERIES[name]);
+      const clear = unambiguous(FIRST_DATE.includes(name) ? earliestYear(rows) : rows);
+      return clear[0]?.file ? addImages(clear) : clear;
     },
+    lists: NOTABLE.map((entry) => ({
+      id: `wikidata:${entry[2][0]}`,
+      topic: entry[0],
+      load: async () => (await sparql(notableQuery(entry))).map(({ title }) => title),
+    })),
   };
 }

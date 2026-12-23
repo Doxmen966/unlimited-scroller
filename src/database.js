@@ -83,6 +83,14 @@ const migrations = [
    DROP TABLE cards;
    ALTER TABLE cards_new RENAME TO cards;
    CREATE INDEX cards_unseen ON cards (topic, kind) WHERE seen_at IS NULL AND reported = 0;`,
+
+  // Viele neue Kategorien: Alle Listen neu laden, damit sich die Themen feiner verteilen,
+  // und Beiträge noch einmal prüfen, die bisher zu keiner Kategorie passten.
+  `DELETE FROM meta WHERE key = 'lists_at' OR key GLOB 'notable_at_*';
+   UPDATE cards SET topic = 'mathe' WHERE source_key GLOB 'wikidata:sequence:*';
+   UPDATE cards SET topic = 'weltraum' WHERE source_key GLOB 'wikidata:launch:*' OR source_key GLOB 'wikidata:launches:*';
+   UPDATE candidates SET used = 0 WHERE topic IS NULL AND event_date IS NULL
+     AND teaser NOT IN (SELECT title FROM cards);`,
 ];
 
 export function openDatabase(dataDir) {

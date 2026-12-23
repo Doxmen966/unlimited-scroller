@@ -1,4 +1,4 @@
-import { TOPICS as TOPIC_LIST } from '../public/topics.js';
+import { PUZZLE_KINDS, TOPICS as TOPIC_LIST } from '../public/topics.js';
 
 export const TOPICS = Object.keys(TOPIC_LIST);
 
@@ -6,6 +6,12 @@ export const TOPICS = Object.keys(TOPIC_LIST);
 export function disabledTopics(db) {
   const row = db.prepare("SELECT value FROM meta WHERE key = 'disabled_topics'").get();
   return row ? JSON.parse(row.value).filter((topic) => TOPICS.includes(topic)) : [];
+}
+
+/** Abgeschaltete Rätselgruppen, etwa „logik“. */
+export function disabledPuzzles(db) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'disabled_puzzles'").get();
+  return row ? JSON.parse(row.value).filter((kind) => kind in PUZZLE_KINDS) : [];
 }
 
 export function enabledTopics(db) {
@@ -56,9 +62,11 @@ export function pickCards(db, { count, position = 0, exclude = [], lastTopic, ra
   const weights = topicWeights(db);
   const taken = new Set(exclude);
   const enabled = enabledTopics(db);
+  const hiddenTypes = new Set(disabledPuzzles(db).flatMap((kind) => PUZZLE_KINDS[kind].types));
   const available = db.prepare(
     'SELECT id, topic, kind, source_key FROM cards WHERE seen_at IS NULL AND reported = 0',
-  ).all().filter(({ topic }) => enabled.includes(topic));
+  ).all().filter((card) => enabled.includes(card.topic)
+    && (card.kind === 'fact' || !hiddenTypes.has(puzzleType(card.source_key))));
   // Zuletzt gezeigte Rätselarten, die schon geladenen Karten eingeschlossen.
   const recentTypes = [
     ...db.prepare(

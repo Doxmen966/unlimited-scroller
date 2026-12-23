@@ -104,10 +104,36 @@ main::-webkit-scrollbar,
 }
 
 .natur { --card: #1c5a3c; --ink: #fff; }
+.weltraum { --card: #1b1d4e; --ink: #fff; }
+.tiere { --card: #a9d65c; --ink: #16240a; }
+.urzeit { --card: #6b4a2b; --ink: #fff; }
+.medizin { --card: #c22f3f; --ink: #fff; }
+.mathe { --card: #0f6a72; --ink: #fff; }
+.wetter { --card: #8fc1f0; --ink: #0a2038; }
 .tech { --card: #f4743b; --ink: #1d0e06; }
 .it { --card: #2440cf; --ink: #fff; }
 .geo { --card: #b9e2ea; --ink: #0b2a33; }
 .gesch { --card: #f3c433; --ink: #2a1d00; }
+.arch { --card: #dcae7a; --ink: #2b1804; }
+.mythen { --card: #5b2a86; --ink: #fff; }
+.sprache { --card: #ffd9c2; --ink: #3a1505; }
+.psycho { --card: #c9b6f2; --ink: #22104a; }
+.philo { --card: #3d4a5c; --ink: #fff; }
+.personen { --card: #e8e1d0; --ink: #2a2418; }
+.wirtschaft { --card: #2f7d4f; --ink: #fff; }
+.kunst { --card: #e0447c; --ink: #21040f; }
+.bau { --card: #b8c0c8; --ink: #161c22; }
+.musik { --card: #8a1f5c; --ink: #fff; }
+.film { --card: #26262b; --ink: #ffd766; }
+.lit { --card: #7a2430; --ink: #fff; }
+.spiele { --card: #3ed6b0; --ink: #04261d; }
+.essen { --card: #ffa24d; --ink: #2b1200; }
+.sport { --card: #d8f04a; --ink: #1d2400; }
+.auto { --card: #a01c1c; --ink: #fff; }
+.raetsel { --card: #0c3b4a; --ink: #c9f5ff; }
+.rekorde { --card: #ffe08a; --ink: #2d2000; }
+.erfindung { --card: #1f74c4; --ink: #fff; }
+.irrtum { --card: #d6c3e0; --ink: #2a0f38; }
 .puzzle { --card: #ffb6d0; --ink: #3a0a20; }
 .notice { --card: #3b1f4d; --ink: #fff; }
 
@@ -130,6 +156,14 @@ main::-webkit-scrollbar,
 /* Karten, Diagramme und Hochformate würden beim Beschneiden unlesbar. */
 .picture.whole { background: #fff; }
 .picture.whole img { object-fit: contain; }
+
+/* Flaggen und Gemälde ganz zeigen. Grau, damit sich auch weiße Ränder abheben. */
+.puzzle .picture { background: #8d8f96; }
+
+.puzzle .picture img {
+  object-fit: contain;
+  padding: 14px;
+}
 
 .heart {
   position: absolute;
@@ -437,7 +471,8 @@ dialog li a {
   cursor: pointer;
 }
 
-.bar input {
+.bar input,
+#puzzles input {
   flex: none;
   width: 21px;
   height: 21px;
@@ -450,6 +485,41 @@ dialog li a {
   height: 20px;
   border-radius: 5px;
   background: var(--card);
+}
+
+.group {
+  border-top: 1px solid #d5d7de;
+}
+
+.group:last-child { border-bottom: 1px solid #d5d7de; }
+
+.group summary small {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.group > button {
+  padding: 0;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.group > button:disabled { opacity: 0.45; }
+
+#puzzles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 0 12px;
+}
+
+#puzzles label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  cursor: pointer;
 }
 
 .row {

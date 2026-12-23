@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PUZZLE_KINDS, TOPICS } from '../public/topics.js';
 import { puzzleType } from '../src/feed.js';
 import { createHttp } from '../src/http.js';
 import { createImages } from '../src/images.js';
 import { createRefill } from '../src/refill.js';
 import { htmlToText, sentences, shorten } from '../src/sources/text.js';
-import { topicOfCategories } from '../src/sources/topics.js';
-import { PUZZLE_TYPES, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
+import { CATEGORIES, topicOfCategories } from '../src/sources/topics.js';
+import { PUZZLE_TYPES, createWikidata, earliestYear, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
 import { parseAwardList, parseTeasers, pickContext, withoutPhonetics } from '../src/sources/wikipedia.js';
 import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
 
@@ -29,12 +31,13 @@ test('Gekürzt wird nur am Satzende', () => {
 
 const link = (title) => `<a rel="mw:WikiLink" href="https://de.wikipedia.org/wiki/X" title="${title}">${title}</a>`;
 
-test('Aus den Listen ausgezeichneter Artikel fallen Sport und Autos heraus', () => {
+test('Aus den Listen ausgezeichneter Artikel bekommt jeder ein Thema, Unbekanntes fällt weg', () => {
   const html = `<h3>Geographie</h3><p><b>Gewässer:</b> ${link('Elbe')} <b>${link('Almsee')}</b></p>
-    <h3>Sport</h3><p><b>Fußball:</b> ${link('Abseits')}</p>
+    <h3>Sport</h3><p><b>Fußball:</b> ${link('Abseits')} <b>Cricket-Nationalmannschaften:</b> ${link('Cricket')}</p>
     <h3>Technik</h3><p><b>Kraftfahrzeuge:</b> ${link('VW Käfer')} <b>Raumfahrt:</b> ${link('Apollo 11')}</p>`;
   assert.deepEqual(parseAwardList(html), [
-    { title: 'Elbe', topic: 'geo' }, { title: 'Almsee', topic: 'geo' }, { title: 'Apollo 11', topic: 'tech' },
+    { title: 'Elbe', topic: 'geo' }, { title: 'Almsee', topic: 'geo' }, { title: 'Abseits', topic: 'sport' },
+    { title: 'VW Käfer', topic: 'auto' }, { title: 'Apollo 11', topic: 'weltraum' },
   ]);
 });
 
@@ -60,10 +63,41 @@ test('Hintergrund bringt Neues, bei Ereignissen zuerst das passende Datum', () =
 
 test('Kategorien ergeben ein Thema oder nichts', () => {
   assert.equal(topicOfCategories(['Kratersee', 'See in Mexiko', 'Geographie (Michoacán)']), 'geo');
-  assert.equal(topicOfCategories(['Erfinder', 'Rennfahrer (Vereinigte Staaten)']), null);
-  assert.equal(topicOfCategories(['Fiktiver Frosch', 'Frosch in der Kultur']), null);
-  assert.equal(topicOfCategories(['Mann', 'Geboren 1901']), null);
-  assert.equal(topicOfCategories(['Literatur (20. Jahrhundert)', 'Literatur (Italienisch)']), null);
+  assert.equal(topicOfCategories(['Mann', 'Geboren 1901', 'Fußballspieler (Norwegen)']), 'sport');
+  assert.equal(topicOfCategories(['Mann', 'Geboren 1901']), 'personen');
+  assert.equal(topicOfCategories(['Literatur (20. Jahrhundert)', 'Literatur (Italienisch)']), 'lit');
+  assert.equal(topicOfCategories(['Album 1999', 'Mordopfer']), null);
+  assert.equal(topicOfCategories(['Gegründet 1956']), null);
+});
+
+test('Jede Kategorie hat Farbe und Quelle, jede Rätselart gehört zu einer Gruppe', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  const lists = [...createWikidata({}, {}).lists.map(({ topic }) => topic), ...CATEGORIES.map(([topic]) => topic)];
+  for (const topic of Object.keys(TOPICS)) {
+    assert.match(css, new RegExp(`^\\.${topic} \\{ --card: #\\w+; --ink: #\\w+; \\}$`, 'm'));
+    assert.ok(lists.includes(topic), topic);
+  }
+  assert.ok(lists.every((topic) => topic in TOPICS));
+  const ids = createWikidata({}, {}).lists.map(({ id }) => id);
+  assert.equal(new Set(ids).size, ids.length);
+  const random = seededRandom(3);
+  const made = new Set(PUZZLE_TYPES.flatMap((type) =>
+    Array.from({ length: 40 }, () => makePuzzle(type, facts, random)).filter(Boolean).map(({ sourceKey }) => puzzleType(sourceKey))));
+  assert.deepEqual([...made].sort(), Object.values(PUZZLE_KINDS).flatMap(({ types }) => types).sort());
+});
+
+test('Logikrätsel haben genau die eine angegebene Lösung', () => {
+  const random = seededRandom(5);
+  for (let i = 0; i < 60; i++) {
+    const { title, puzzle } = makePuzzle('order', {}, random);
+    const older = [...title.matchAll(/(\w+) ist (älter|jünger) als (\w+)\./g)]
+      .map(([, a, word, b]) => (word === 'älter' ? [a, b] : [b, a]));
+    const names = [...new Set(older.flat())];
+    const rank = (name) => older.some(([, b]) => b === name) ? 1 + rank(older.find(([, b]) => b === name)[0]) : 0;
+    assert.deepEqual(names.map(rank).sort(), [0, 1, 2, 3, 4]);
+    const place = { 'am ältesten': 0, 'am zweitältesten': 1, 'genau in der Mitte': 2, 'am jüngsten': 4 }[title.match(/Wer ist (.+)\?$/)[1]];
+    assert.equal(rank(puzzle.options[puzzle.answer]), place, title);
+  }
 });
 
 const facts = {
@@ -75,6 +109,11 @@ const facts = {
   launches: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Sonde ${i}`, year: 1960 + 6 * i })),
   events: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Ereignis ${i} (${1000 + 90 * i})`, year: 1000 + 90 * i })),
   software: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `System ${i}`, year: 1960 + 6 * i })),
+  films: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Film ${i}`, year: 1960 + 6 * i })),
+  games: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Spiel ${i}`, year: 1960 + 6 * i })),
+  flags: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Staat ${i}`, imageUrl: 'https://example.org/f.png', credit: 'gemeinfrei' })),
+  paintings: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Bild ${i}`, who: `Malerin ${i % 5}`, imageUrl: 'https://example.org/b.jpg' })),
+  books: Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, title: `Buch ${i}`, who: `Autorin ${i % 5}` })),
 };
 
 test('Rätsel haben genau eine richtige und auswählbare Lösung', () => {
@@ -113,6 +152,7 @@ test('Rätsel haben genau eine richtige und auswählbare Lösung', () => {
 test('Widersprüchliche Angaben aus Wikidata werden nicht verwendet', () => {
   const rows = [{ id: 'Q1', year: 1950 }, { id: 'Q1', year: 1951 }, { id: 'Q2', year: 1960 }, { id: 'Q2', year: 1960 }];
   assert.deepEqual(unambiguous(rows).map(({ id }) => id), ['Q2']);
+  assert.deepEqual(earliestYear(rows).map(({ year }) => year), [1950, 1960]);
 });
 
 const article = (title, categories) => [title, {
@@ -133,8 +173,9 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
       teasers: async (year, month) => (year === 2026 && month === 12
         ? [{ title: 'Kratersee', teaser: 'Der Kratersee ist alt.' }, { title: 'Popstar', teaser: 'Singt.' }] : []),
       onThisDay: async (month, day) => [{ date: `1947-${month}-${day}`, teaser: 'Etwas geschieht.', title: 'Transistor' }],
+      lists: [{ id: 'kaputt', topic: 'musik', load: async () => { throw new Error('Liste fehlt'); } }],
       articles: async () => new Map([
-        article('Kratersee', ['See in Mexiko']), article('Popstar', ['Sänger']), article('Transistor', ['Halbleiter']),
+        article('Kratersee', ['See in Mexiko']), article('Popstar', ['Gegründet 1999']), article('Transistor', ['Halbleiter']),
       ]),
     },
     wikidata: {
@@ -143,7 +184,7 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
         if (name === 'launches') throw new Error('zu langsam');
         return facts[name];
       },
-      notableCount: 0,
+      lists: [{ id: 'gut', topic: 'geo', load: async () => ['Kratersee'] }],
     },
   });
   await refill.run();
@@ -156,6 +197,7 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
   const messages = errors.mock.calls.map((call) => call.arguments[0]).join();
   assert.match(messages, /Rätseldaten.*zu langsam/);
   assert.match(messages, /Artikellisten.*nicht erreichbar/);
+  assert.match(messages, /Themenlisten.*Liste fehlt/);
   const puzzleTypes = new Set(db.prepare("SELECT source_key AS key FROM cards WHERE kind <> 'fact'").all().map(({ key }) => puzzleType(key)));
   assert.ok(puzzleTypes.size >= 10, [...puzzleTypes].join());
   assert.ok(!puzzleTypes.has('launch'));

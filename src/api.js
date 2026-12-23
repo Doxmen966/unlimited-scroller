@@ -1,4 +1,5 @@
-import { TOPICS, disabledTopics, pickCards, topicWeights } from './feed.js';
+import { PUZZLE_KINDS } from '../public/topics.js';
+import { TOPICS, disabledPuzzles, disabledTopics, pickCards, topicWeights } from './feed.js';
 
 const REST_CHOICES = [0, 5, 8, 15];
 const DEFAULT_REST = 8;
@@ -72,6 +73,7 @@ export function createApi(db, loadContext, onTopicsChange) {
       return {
         weights: topicWeights(db),
         disabledTopics: disabledTopics(db),
+        disabledPuzzles: disabledPuzzles(db),
         saved: db.prepare(
           'SELECT id, title, source_url AS sourceUrl FROM cards WHERE saved = 1 AND reported = 0 ORDER BY id DESC',
         ).all(),
@@ -120,12 +122,12 @@ export function createApi(db, loadContext, onTopicsChange) {
     /** Stellt den Zustand wie nach der Installation her, behält aber den Kartenvorrat. */
     resetAll() {
       db.exec(`UPDATE cards SET seen_at = NULL, opinion = NULL, saved = 0, reported = 0;
-               DELETE FROM meta WHERE key IN ('rest_every', 'disabled_topics');`);
+               DELETE FROM meta WHERE key IN ('rest_every', 'disabled_topics', 'disabled_puzzles');`);
       return { ok: true };
     },
 
     updateSettings(body) {
-      const { restEvery, disabledTopics: disabled } = body;
+      const { restEvery, disabledTopics: disabled, disabledPuzzles: puzzles } = body;
       if (restEvery !== undefined && !REST_CHOICES.includes(restEvery)) throw new BadRequest('Unbekannter Pausenabstand');
       if (disabled !== undefined) {
         if (!Array.isArray(disabled) || !disabled.every((topic) => TOPICS.includes(topic))) {
@@ -133,7 +135,11 @@ export function createApi(db, loadContext, onTopicsChange) {
         }
         if (TOPICS.every((topic) => disabled.includes(topic))) throw new BadRequest('Eine Kategorie muss an bleiben');
       }
+      if (puzzles !== undefined && !(Array.isArray(puzzles) && puzzles.every((kind) => Object.hasOwn(PUZZLE_KINDS, kind)))) {
+        throw new BadRequest('Unbekannte Rätselart');
+      }
       if (restEvery !== undefined) saveSetting.run('rest_every', String(restEvery));
+      if (puzzles !== undefined) saveSetting.run('disabled_puzzles', JSON.stringify(puzzles));
       if (disabled !== undefined) {
         saveSetting.run('disabled_topics', JSON.stringify(disabled));
         onTopicsChange();

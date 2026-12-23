@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { PUZZLE_KINDS, TOPICS as ALL_TOPICS } from '../public/topics.js';
 import { pickCards, puzzleType, topicWeights } from '../src/feed.js';
 import { HttpError } from '../src/http.js';
 import { createApp } from '../src/server.js';
@@ -56,7 +57,8 @@ test('Likes bringen mehr aus einem Thema, ohne die anderen zu verdrängen', (t) 
   for (const topic of TOPICS) for (let i = 0; i < 300; i++) addCard(db, { topic });
   db.exec(`UPDATE cards SET opinion = 'like' WHERE id IN (SELECT id FROM cards WHERE topic = 'geo' LIMIT 10);
            UPDATE cards SET opinion = 'less' WHERE id IN (SELECT id FROM cards WHERE topic = 'it' LIMIT 10);`);
-  assert.deepEqual(topicWeights(db), { natur: 3, tech: 3, it: 0.5, geo: 23, gesch: 3 });
+  const { natur, it, geo, musik } = topicWeights(db);
+  assert.deepEqual({ natur, it, geo, musik }, { natur: 3, it: 0.5, geo: 23, musik: 3 });
   const counts = Object.groupBy(pickCards(db, { count: 300, random: seededRandom() }), ({ topic }) => topic);
   for (const topic of TOPICS) assert.ok(counts[topic]?.length > 0, topic);
   for (const topic of ['natur', 'tech', 'it', 'gesch']) assert.ok(counts.geo.length > counts[topic].length);
@@ -119,11 +121,11 @@ test('Alles zurücksetzen löscht jede Spur, aber nicht den Vorrat', async (t) =
   const id = addCard(db);
   const app = await start(t, db);
   await app.post(`/api/cards/${id}`, { seen: true, saved: true, opinion: 'like', reported: true });
-  await app.post('/api/settings', { restEvery: 0, disabledTopics: ['natur'] });
+  await app.post('/api/settings', { restEvery: 0, disabledTopics: ['natur'], disabledPuzzles: ['logik'] });
   assert.equal((await app.post('/api/reset', {})).status, 200);
   const taste = await app.get('/api/taste');
   assert.deepEqual([taste.weights.natur, taste.saved, taste.recent, taste.restEvery, taste.unseen], [3, [], [], 8, 1]);
-  assert.deepEqual(taste.disabledTopics, []);
+  assert.deepEqual([taste.disabledTopics, taste.disabledPuzzles], [[], []]);
 });
 
 test('Hintergrund wird einmal geladen und gespeichert, Ausfälle nicht', async (t) => {
@@ -162,7 +164,27 @@ test('Abgeschaltete Kategorien erscheinen nicht, auch nicht als Rätsel', async 
   assert.equal(cards.length, 16);
   assert.deepEqual([...new Set(cards.map(({ topic }) => topic))].sort(), ['it', 'natur']);
 
-  assert.equal((await app.post('/api/settings', { disabledTopics: TOPICS })).status, 400);
-  assert.equal((await app.post('/api/settings', { disabledTopics: ['sport'] })).status, 400);
+  assert.equal((await app.post('/api/settings', { disabledTopics: Object.keys(ALL_TOPICS) })).status, 400);
+  assert.equal((await app.post('/api/settings', { disabledTopics: ['gibtsnicht'] })).status, 400);
   assert.deepEqual((await app.get('/api/taste')).disabledTopics, ['tech', 'geo', 'gesch']);
+});
+
+test('Rätselarten lassen sich einzeln abschalten, danach kommen eben Fakten', async (t) => {
+  const db = tempDatabase(t);
+  for (let i = 0; i < 20; i++) addCard(db);
+  const add = db.prepare(`INSERT INTO cards (source_key, topic, kind, title, text, puzzle, source_name, source_url)
+    VALUES (?, 'it', 'quiz', 'Rätsel', 'Text', '{"answer":1}', 'Quelle', 'https://example.org/')`);
+  for (const type of ['hex', 'capital']) for (let i = 0; i < 5; i++) add.run(`wikidata:${type}:${i}`);
+  const app = await start(t, db);
+  const types = async () => {
+    const { cards } = await app.get('/api/feed?count=12');
+    assert.equal(cards.length, 12);
+    return [...new Set(cards.filter(({ kind }) => kind !== 'fact').map(({ id }) =>
+      puzzleType(db.prepare('SELECT source_key AS key FROM cards WHERE id = ?').get(id).key)))];
+  };
+  await app.post('/api/settings', { disabledPuzzles: ['zahlen'] });
+  assert.deepEqual(await types(), ['capital']);
+  await app.post('/api/settings', { disabledPuzzles: Object.keys(PUZZLE_KINDS) });
+  assert.deepEqual(await types(), []);
+  assert.equal((await app.post('/api/settings', { disabledPuzzles: ['constructor'] })).status, 400);
 });
