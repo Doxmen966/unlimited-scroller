@@ -6,6 +6,8 @@ import { BATCH_SIZE } from './sources/wikipedia.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIST_MAX_AGE = 30 * DAY_MS;
 const RUN_EVERY_MS = 15 * 60 * 1000;
+const RUN_SOON_MS = 2 * 60 * 1000;
+const LOW_STOCK = 60;
 
 const PUZZLE_STOCK = 80;
 const FACT_STOCK = 40; // je Thema
@@ -227,10 +229,21 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
 
   return {
     run,
+    /** Läuft dauerhaft, bei knappem Vorrat in kürzeren Abständen. */
     start() {
-      run();
-      const timer = setInterval(run, RUN_EVERY_MS);
-      return () => clearInterval(timer);
+      let timer;
+      let stopped = false;
+      const loop = async () => {
+        await run();
+        if (stopped) return;
+        const facts = count("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact' AND seen_at IS NULL AND reported = 0");
+        timer = setTimeout(loop, facts < LOW_STOCK ? RUN_SOON_MS : RUN_EVERY_MS);
+      };
+      loop();
+      return () => {
+        stopped = true;
+        clearTimeout(timer);
+      };
     },
   };
 }

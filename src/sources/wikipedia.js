@@ -49,6 +49,12 @@ export function parseTeasers(html) {
 // Geburts- und Todestage füllen die Jahrestage, sind aber selten kurios.
 const LIFE_DATE = /geboren|zur Welt|stirbt|sterben/;
 
+/** Lautschrift stört beim Lesen, etwa „Paris (deutsch: [paˈʁiːs])“. */
+export const withoutPhonetics = (text) => text
+  ?.replace(/ \([^()]*\[[^()]*\)/g, '')
+  .replace(/\[[^\]]*[ˈˌːʁɪʊəɐʃʒŋɔɛɾʑ][^\]]*\][,;]? ?/g, '')
+  .replace(/ \(\)/g, '');
+
 const LICENSE_OK = /^(CC BY(-SA)? \d|CC0|Public domain|Gemeinfrei|PD)/i;
 
 function imageOf(info) {
@@ -135,8 +141,7 @@ export function createWikipedia(http) {
       return new Map(titles.map((title) => {
         const page = pages.get(aliases.get(title));
         if (!page || page.missing || page.pageprops?.disambiguation !== undefined) return [title, null];
-        // Klammern mit Lautschrift stören beim Lesen.
-        const intro = page.extract && htmlToText(page.extract)?.replace(/ \([^()]*\[[^()]*\)/g, '');
+        const intro = page.extract && withoutPhonetics(htmlToText(page.extract));
         const text = intro && shorten(intro, 380);
         if (!text || text.length < 80) return [title, null];
         return [title, {

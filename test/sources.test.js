@@ -6,7 +6,7 @@ import { createRefill } from '../src/refill.js';
 import { htmlToText, sentences, shorten } from '../src/sources/text.js';
 import { topicOfCategories } from '../src/sources/topics.js';
 import { PUZZLE_TYPES, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
-import { parseAwardList, parseTeasers } from '../src/sources/wikipedia.js';
+import { parseAwardList, parseTeasers, withoutPhonetics } from '../src/sources/wikipedia.js';
 import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
 
 test('Hochgestellte Zahlen bleiben erhalten, Unübersetzbares wird verworfen', () => {
@@ -40,6 +40,11 @@ test('„Schon gewusst?“ liefert nur Sätze mit eindeutigem Artikel', () => {
   const box = (text) => `<span style="font-weight:bold;">1. Mai 2012</span><br/><p>${text}</p></div>`;
   const html = box(`Der ${link('Sverdrup-Kanal')} ist meist vereist.`) + box(`${link('A')} und ${link('B')} sind zwei.`);
   assert.deepEqual(parseTeasers(html), [{ title: 'Sverdrup-Kanal', teaser: 'Der Sverdrup-Kanal ist meist vereist.' }]);
+});
+
+test('Lautschrift fällt weg, andere Klammern bleiben', () => {
+  assert.equal(withoutPhonetics('Paris (deutsch: [paˈʁiːs]) ist (seit 987) Hauptstadt.'), 'Paris ist (seit 987) Hauptstadt.');
+  assert.equal(withoutPhonetics('Rio ([ˈʁi.u d(ʒi)], „Fluss“) liegt am Meer.'), 'Rio („Fluss“) liegt am Meer.');
 });
 
 test('Kategorien ergeben ein Thema oder nichts', () => {
