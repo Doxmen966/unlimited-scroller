@@ -5,6 +5,15 @@ const DEFAULT_REST = 8;
 
 export class BadRequest extends Error {}
 
+const WIKIPEDIA = 'https://de.wikipedia.org/wiki/';
+
+/** Artikel, aus dem der Hintergrund zu einer Karte stammt. */
+function contextTitle(row) {
+  if (row.puzzle) return JSON.parse(row.puzzle).about ?? null;
+  if (!row.source_url?.startsWith(WIKIPEDIA)) return null;
+  return decodeURIComponent(row.source_url.slice(WIKIPEDIA.length)).replaceAll('_', ' ');
+}
+
 const publicCard = (row) => ({
   id: row.id,
   topic: row.topic,
@@ -20,6 +29,7 @@ const publicCard = (row) => ({
   sourceUrl: row.source_url,
   opinion: row.opinion,
   saved: Boolean(row.saved),
+  hasContext: contextTitle(row) !== null,
 });
 
 const integer = (value, { min, max, fallback }) => {
@@ -28,7 +38,7 @@ const integer = (value, { min, max, fallback }) => {
   return Math.min(max, Math.max(min, number));
 };
 
-export function createApi(db) {
+export function createApi(db, loadContext) {
   const setting = db.prepare('SELECT value FROM meta WHERE key = ?');
   const saveSetting = db.prepare(
     'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
@@ -64,6 +74,10 @@ export function createApi(db) {
         saved: db.prepare(
           'SELECT id, title, source_url AS sourceUrl FROM cards WHERE saved = 1 AND reported = 0 ORDER BY id DESC',
         ).all(),
+        recent: db.prepare(
+          `SELECT id, title, source_url AS sourceUrl FROM cards
+           WHERE seen_at IS NOT NULL AND reported = 0 AND kind = 'fact' ORDER BY seen_at DESC, id DESC LIMIT 30`,
+        ).all(),
         restEvery: Number(setting.get('rest_every')?.value ?? DEFAULT_REST),
         unseen: countUnseen.get().count,
       };
@@ -81,6 +95,24 @@ export function createApi(db) {
         if (typeof body[field] !== 'boolean') throw new BadRequest(`${field} muss true oder false sein`);
         updates[field].run(Number(body[field]), id);
       }
+      return { ok: true };
+    },
+
+    async context(id) {
+      const card = db.prepare('SELECT * FROM cards WHERE id = ?').get(id);
+      const title = card && contextTitle(card);
+      if (!title) return null;
+      const stored = card.context && JSON.parse(card.context);
+      const paragraphs = stored ?? await loadContext(title, {
+        shown: card.puzzle ? '' : card.text, eventDate: card.event_date ?? undefined,
+      });
+      if (!stored) db.prepare('UPDATE cards SET context = ? WHERE id = ?').run(JSON.stringify(paragraphs), id);
+      return { title, url: WIKIPEDIA + encodeURIComponent(title.replaceAll(' ', '_')), paragraphs };
+    },
+
+    /** Macht alle gesehenen Karten wieder verfügbar. Bewertungen und Gemerktes bleiben. */
+    restart() {
+      db.exec('UPDATE cards SET seen_at = NULL WHERE seen_at IS NOT NULL');
       return { ok: true };
     },
 

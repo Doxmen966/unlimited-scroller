@@ -1,4 +1,4 @@
-import { htmlToText, shorten } from './text.js';
+import { htmlToText, sentences, shorten } from './text.js';
 import { topicOfHeading } from './topics.js';
 
 const SITE = 'https://de.wikipedia.org';
@@ -72,6 +72,35 @@ function imageOf(info) {
     credit: `${name}, ${licenseName}`,
     licenseUrl: (isFree ? info.descriptionurl : meta.LicenseUrl) || info.descriptionurl,
   };
+}
+
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const CONTEXT_LIMIT = 900;
+
+export function pickContext(html, { shown = '', eventDate } = {}) {
+  const known = new Set(sentences(shown));
+  let paragraphs = [...html.matchAll(/<p\b[^>]*>(.*?)<\/p>/gs)]
+    .map(([, content]) => withoutPhonetics(htmlToText(content)))
+    // Nach Formeln beginnen Absätze mitten im Satz, die sind ohne sie unverständlich.
+    .filter((text) => text && /^[\p{Lu}\d„(]/u.test(text) && /[.!?][“")]*$/.test(text))
+    .map((text) => sentences(text).filter((sentence) => !known.has(sentence)).join(' '))
+    .filter((text) => text.length >= 60);
+  if (eventDate) {
+    const [year, month, day] = eventDate.split('-').map(Number);
+    const date = `${day}. ${MONTHS[month - 1]}`;
+    const relevance = (text) => (text.includes(`${date} ${year}`) ? 2 : 0) + (text.includes(String(year)) ? 1 : 0);
+    paragraphs = paragraphs.toSorted((a, b) => relevance(b) - relevance(a));
+  }
+  const chosen = [];
+  let length = 0;
+  for (const paragraph of paragraphs) {
+    const text = shorten(paragraph, CONTEXT_LIMIT - length);
+    if (!text) break;
+    chosen.push(text);
+    length += text.length;
+    if (text !== paragraph || length > CONTEXT_LIMIT * 0.6) break;
+  }
+  return chosen;
 }
 
 const query = (parameters) =>
@@ -154,6 +183,15 @@ export function createWikipedia(http) {
           ...imageByFile.get(page.pageimage?.replaceAll('_', ' ')),
         }];
       }));
+    },
+
+    /**
+     * Liefert Absätze aus dem Artikel, die auf der Karte noch nicht stehen.
+     * Bei Ereignissen zuerst die Absätze, die das Datum oder das Jahr nennen.
+     */
+    async context(title, { shown = '', eventDate } = {}) {
+      const result = await http.urgentJson(query({ prop: 'extracts', redirects: '1', titles: title }));
+      return pickContext(result.query?.pages?.[0]?.extract ?? '', { shown, eventDate });
     },
 
     /** Von der Wikipedia ausgewählte Jahrestage eines Kalendertags. */

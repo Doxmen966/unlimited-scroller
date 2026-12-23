@@ -1,4 +1,5 @@
 const MAX_WAIT_MS = 5 * 60 * 1000;
+const MAX_URGENT_WAIT_MS = 10 * 1000;
 
 export class HttpError extends Error {
   constructor(url, status, retryAfterMs) {
@@ -49,6 +50,17 @@ export function createHttp({ userAgent, pauseMs = 1000, backoffMs = 5000, fetch 
   });
 
   return {
+    /** Für Anfragen, auf die gerade jemand wartet: ohne Schlange, höchstens eine kurze Wiederholung. */
+    async urgentJson(url) {
+      const read = (response) => response.json();
+      try {
+        return await request(url, read);
+      } catch (error) {
+        if (!(error.retryAfterMs <= MAX_URGENT_WAIT_MS)) throw error;
+        await sleep(error.retryAfterMs);
+        return request(url, read);
+      }
+    },
     text: (url) => get(url, (response) => response.text()),
     json: (url) => get(url, (response) => response.json()),
     // Auf Bilder wartet jemand, daher hier keine langen Wiederholungen.

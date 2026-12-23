@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { pickCards, topicWeights } from '../src/feed.js';
+import { pickCards, puzzleType, topicWeights } from '../src/feed.js';
+import { HttpError } from '../src/http.js';
 import { createApp } from '../src/server.js';
 import { addCard, seededRandom, tempDatabase } from './helpers.js';
 
 const TOPICS = ['natur', 'tech', 'it', 'geo', 'gesch'];
 
-async function start(t, db) {
-  const server = createApp({ db, version: 'test' }).listen(0, '127.0.0.1');
+async function start(t, db, options) {
+  const server = createApp({ db, version: 'test', ...options }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
     server.closeAllConnections();
@@ -88,4 +89,47 @@ test('Ungültige Eingaben und fremde Formulare werden abgelehnt', async (t) => {
   assert.equal((await fetch(`${app.url}/api/feed?count=viel`)).status, 400);
   const form = await fetch(`${app.url}/api/cards/${id}`, { method: 'POST', body: '{"reported":true}' });
   assert.equal(form.status, 400);
+});
+
+test('Rätselarten wechseln sich ab, auch wenn eine Art überwiegt', (t) => {
+  const db = tempDatabase(t);
+  for (let i = 0; i < 12; i++) addCard(db);
+  const add = db.prepare(`INSERT INTO cards (source_key, topic, kind, title, text, puzzle, source_name, source_url)
+    VALUES (?, 'it', ?, 'Rätsel', 'Text', '{"answer":1}', 'Quelle', 'https://example.org/')`);
+  for (let i = 0; i < 30; i++) add.run(`bits:${i}`, 'bits');
+  for (const type of ['capital', 'element', 'hex']) add.run(`wikidata:${type}:1`, 'quiz');
+  const cards = pickCards(db, { count: 16, random: seededRandom() }).filter(({ kind }) => kind !== 'fact');
+  assert.equal(new Set(cards.map(({ source_key: key }) => puzzleType(key))).size, 4);
+});
+
+test('Von vorne anfangen zeigt Gesehenes wieder und behält Gemerktes', async (t) => {
+  const db = tempDatabase(t);
+  const [first, reported] = [addCard(db), addCard(db)];
+  const app = await start(t, db);
+  await app.post(`/api/cards/${first}`, { seen: true, saved: true });
+  await app.post(`/api/cards/${reported}`, { seen: true, reported: true });
+  assert.deepEqual((await app.get('/api/taste')).recent.map(({ id }) => id), [first]);
+  await app.post('/api/restart', {});
+  const { cards } = await app.get('/api/feed');
+  assert.deepEqual(cards.map(({ id, saved }) => [id, saved]), [[first, true]]);
+});
+
+test('Hintergrund wird einmal geladen und gespeichert, Ausfälle nicht', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const db = tempDatabase(t);
+  const id = addCard(db);
+  db.prepare("UPDATE cards SET source_url = 'https://de.wikipedia.org/wiki/Altausseer_See' WHERE id = ?").run(id);
+  let calls = 0;
+  const app = await start(t, db, {
+    loadContext: async (title) => {
+      if (++calls === 1) throw new HttpError('https://de.wikipedia.org/', 429);
+      return [`Mehr über ${title}.`];
+    },
+  });
+  assert.equal((await fetch(`${app.url}/api/cards/${id}/context`)).status, 503);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await app.get(`/api/cards/${id}/context`)).paragraphs, ['Mehr über Altausseer See.']);
+  }
+  assert.equal(calls, 2);
+  assert.equal((await fetch(`${app.url}/api/cards/${addCard(db)}/context`)).status, 404);
 });

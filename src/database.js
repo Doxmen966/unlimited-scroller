@@ -48,6 +48,9 @@ const migrations = [
      used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
    ) STRICT;
    CREATE INDEX candidates_open ON candidates (topic) WHERE used = 0;`,
+
+  // Nachgeladener Hintergrundtext, damit er beim zweiten Öffnen sofort da ist.
+  `ALTER TABLE cards ADD COLUMN context TEXT;`,
 ];
 
 export function openDatabase(dataDir) {

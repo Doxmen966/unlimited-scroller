@@ -3,7 +3,8 @@
 Ein endloser Feed mit Kuriositäten und Rätseln für den eigenen Server, als ruhige Alternative zu Instagram.
 
 - Eine Karte pro Bildschirm, jede mit Link zum Original
-- Jede vierte Karte ist ein Rätsel: Quiz, Schätzfrage oder Bit-Rätsel
+- „Mehr dazu“ klappt weitere Absätze aus dem Original auf
+- Jede vierte Karte ist ein Rätsel, von Hauptstädten über Zahlenreihen bis zum Buchstabensalat
 - „Gefällt mir“ und „Weniger“ steuern die Themen, etwa jede fünfte Karte kommt trotzdem von woanders
 - Nach acht Karten schlägt die App eine Pause vor, der Abstand ist einstellbar
 - Themen: Naturwissenschaften, Technologie, IT, Geographie und Geschichte
@@ -34,7 +35,7 @@ Die App braucht dafür eine HTTPS-Adresse, zum Beispiel über `tailscale serve`.
 | „Schon gewusst?“ der deutschen Wikipedia | Kuriositäten, ab 2008 und laufend neu |
 | Exzellente und lesenswerte Artikel, dazu weltweit viel beachtete Themen | Faktenkarten |
 | Ausgewählte Jahrestage der Wikipedia | „Heute vor … Jahren“ |
-| Wikidata | Quiz und Schätzfragen |
+| Wikidata | Quiz und Schätzfragen, dazu selbst berechnete Zahlenrätsel |
 
 Keine KI schreibt oder ändert Texte. Die App kürzt nur an Satzgrenzen und lässt Klammern mit Lautschrift weg. Nennt Wikidata zu einer Frage widersprüchliche Werte, entsteht kein Rätsel daraus. Falsche Karten blendet das Warndreieck dauerhaft aus.
 
