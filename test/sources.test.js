@@ -67,6 +67,7 @@ test('Kategorien ergeben ein Thema oder nichts', () => {
   assert.equal(topicOfCategories(['Mann', 'Geboren 1901']), 'personen');
   assert.equal(topicOfCategories(['Literatur (20. Jahrhundert)', 'Literatur (Italienisch)']), 'lit');
   assert.equal(topicOfCategories(['Album 1999', 'Mordopfer']), null);
+  assert.equal(topicOfCategories(['Ungeklärter Kriminalfall', 'Serienmörder (Vereinigtes Königreich)']), null);
   assert.equal(topicOfCategories(['Gegründet 1956']), null);
   // Wortteile dürfen nicht täuschen: Mitglied ist kein Lied, Transport kein Sport.
   assert.equal(topicOfCategories(['Mitglied der Akademie', 'Person (Hamburg )', 'Transport', 'Verband', 'Geologe']), 'natur');

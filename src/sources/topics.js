@@ -83,7 +83,7 @@ const byHeading = new Map(Object.entries(HEADINGS).flatMap(([topic, names]) => n
 export const topicOfHeading = (heading) => byHeading.get(heading) ?? null;
 
 // Themen, die in einem Feed zum Zeitvertreib nichts verloren haben.
-const UNWANTED = /pornog|sexual|sexspielzeug|erotik|vergewaltig|mord(?!red)|suizid/i;
+const UNWANTED = /pornog|sexual|sexspielzeug|erotik|vergewaltig|mord(?!red)|mörder|suizid/i;
 
 export const isUnwanted = (categories) => categories.some((name) => UNWANTED.test(name));
 
@@ -94,7 +94,7 @@ export const FILTERED_TOPICS = ['raetsel', 'irrtum', 'rekorde', 'erfindung'];
 // Kategorien. Es gewinnt das Thema mit den meisten Treffern, bei Gleichstand das
 // weiter oben stehende. Ohne Treffer wird der Beitrag verworfen.
 const CATEGORY_RULES = [
-  ['raetsel', /nichtentziffert|geisterschiff|kryptid|ungeklärt|person unbekannten namens/i],
+  ['raetsel', /nichtentziffert|geisterschiff|kryptid|ungeklärt/i],
   ['irrtum', /moderne sage|falschmeldung|wissenschaftlicher witz|wissenschaftliche fälschung|fälscher|überholte theorie|hochstapler|scherz/i],
   ['rekorde', /rekord/i],
   ['auto', /automobil|kraftfahrzeug|pkw|motorrad|kraftwagen|omnibus|kleinwagen|sportwagenmodell/i],
@@ -138,7 +138,7 @@ export function topicOfCategories(categories) {
 
 // Kategorien der Wikipedia, deren Artikel sich fast alle als Karte eignen.
 export const CATEGORIES = [
-  ['raetsel', ['Nichtentziffertes Schriftsystem', 'Geisterschiff', 'Kryptid', 'Person unbekannten Namens', 'Ungelöstes Problem der Mathematik']],
+  ['raetsel', ['Nichtentziffertes Schriftsystem', 'Geisterschiff', 'Kryptid', 'Ungelöstes Problem der Mathematik']],
   ['irrtum', ['Moderne Sage', 'Wissenschaftliche Fälschung', 'Wissenschaftlicher Witz']],
   ['rekorde', ['Rekord', 'Geographischer Rekord', 'Klimatischer Rekord', 'Technischer Rekord', 'Tierischer Rekord', 'Pflanzlicher Rekord', 'Menschlicher Rekord', 'Sprachlicher Rekord']],
   ['mythen', ['Fabelwesen', 'Griechische Gottheit', 'Germanische Gottheit']],
