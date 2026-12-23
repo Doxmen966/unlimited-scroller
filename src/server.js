@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { BadRequest, createApi } from './api.js';
+import { HttpError } from './http.js';
 
 const MAX_BODY = 10_000;
 const types = {
@@ -42,9 +43,9 @@ async function readJson(request) {
   return body;
 }
 
-export function createApp({ db, version, getImage = async () => null }) {
+export function createApp({ db, version, getImage = async () => null, loadContext = async () => [] }) {
   const createdAt = db.prepare("SELECT value FROM meta WHERE key = 'created_at'");
-  const api = createApi(db);
+  const api = createApi(db, loadContext);
 
   const routes = [
     ['GET', /^\/api\/health$/, () => {
@@ -54,6 +55,8 @@ export function createApp({ db, version, getImage = async () => null }) {
     ['GET', /^\/api\/status$/, () => ({ version, dataCreatedAt: createdAt.get().value })],
     ['GET', /^\/api\/feed$/, ({ query }) => api.feed(query)],
     ['GET', /^\/api\/taste$/, () => api.taste()],
+    ['GET', /^\/api\/cards\/(\d+)\/context$/, ({ params }) => api.context(Number(params[0]))],
+    ['POST', /^\/api\/restart$/, () => api.restart()],
     ['POST', /^\/api\/taste\/reset$/, () => api.resetTaste()],
     ['POST', /^\/api\/settings$/, ({ body }) => api.updateSettings(body)],
     ['POST', /^\/api\/cards\/(\d+)$/, ({ body, params }) => api.updateCard(Number(params[0]), body)],
@@ -94,7 +97,7 @@ export function createApp({ db, version, getImage = async () => null }) {
         return sendJson(405, { error: 'Methode nicht erlaubt' });
       }
       const [, pattern, handler] = route;
-      const result = handler({
+      const result = await handler({
         params: path.match(pattern).slice(1),
         query: new URLSearchParams(search),
         body: method === 'POST' ? await readJson(request) : undefined,
@@ -102,6 +105,10 @@ export function createApp({ db, version, getImage = async () => null }) {
       return result ? sendJson(200, result) : sendJson(404, { error: 'Nicht gefunden' });
     } catch (error) {
       if (error instanceof BadRequest) return sendJson(400, { error: error.message });
+      if (error instanceof HttpError) {
+        console.error(`Fehler bei ${path}: ${error.message}`);
+        return sendJson(503, { error: 'Quelle gerade nicht erreichbar' });
+      }
       console.error(`Fehler bei ${path}:`, error);
       return sendJson(500, { error: 'Interner Fehler' });
     }

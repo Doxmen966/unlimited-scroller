@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { puzzleType } from '../src/feed.js';
 import { createHttp } from '../src/http.js';
 import { createImages } from '../src/images.js';
 import { createRefill } from '../src/refill.js';
 import { htmlToText, sentences, shorten } from '../src/sources/text.js';
 import { topicOfCategories } from '../src/sources/topics.js';
 import { PUZZLE_TYPES, makePuzzle, unambiguous } from '../src/sources/wikidata.js';
-import { parseAwardList, parseTeasers, withoutPhonetics } from '../src/sources/wikipedia.js';
+import { parseAwardList, parseTeasers, pickContext, withoutPhonetics } from '../src/sources/wikipedia.js';
 import { addCard, seededRandom, tempDatabase, tempDir } from './helpers.js';
 
 test('Hochgestellte Zahlen bleiben erhalten, Unübersetzbares wird verworfen', () => {
@@ -48,6 +49,15 @@ test('Lautschrift fällt weg, andere Klammern bleiben', () => {
   assert.equal(withoutPhonetics('Rio ([ˈʁi.u d(ʒi)], „Fluss“) liegt am Meer.'), 'Rio („Fluss“) liegt am Meer.');
 });
 
+test('Hintergrund bringt Neues, bei Ereignissen zuerst das passende Datum', () => {
+  const html = `<p>Er war Politiker. Er wurde 1921 geboren und lebte lange in Paris, der Hauptstadt.</p><h2>Leben</h2>
+    <p>Seine Laufbahn begann er in der Normandie, wo er mehrere Ämter innehatte.</p>
+    <p>Am 24. Dezember 1976 wurde er in Paris erschossen, als er eine Wohnung verließ.</p>`;
+  const plain = pickContext(html, { shown: 'Er war Politiker.' });
+  assert.equal(plain[0], 'Er wurde 1921 geboren und lebte lange in Paris, der Hauptstadt.');
+  assert.match(pickContext(html, { eventDate: '1976-12-24' })[0], /^Am 24\. Dezember 1976/);
+});
+
 test('Kategorien ergeben ein Thema oder nichts', () => {
   assert.equal(topicOfCategories(['Kratersee', 'See in Mexiko', 'Geographie (Michoacán)']), 'geo');
   assert.equal(topicOfCategories(['Erfinder', 'Rennfahrer (Vereinigte Staaten)']), null);
@@ -58,7 +68,7 @@ test('Kategorien ergeben ein Thema oder nichts', () => {
 
 const facts = {
   states: Array.from({ length: 12 }, (_, i) => ({
-    id: `Q${i + 1000}`, title: `Land ${i}`, capital: `Stadt ${i}`, population: 1e6 * 2 ** i, area: 2000 * 2 ** i,
+    id: `Q${i + 1000}`, title: `Land${'abcdefghijkl'[i]}`, capital: `Stadt ${i}`, population: 1e6 * 2 ** i, area: 2000 * 2 ** i,
   })),
   mountains: [{ id: 'Q1', title: 'Berg (Alpen)', height: 3000.4 }],
   elements: Array.from({ length: 8 }, (_, i) => ({ id: `Q${i}`, title: `Element ${i}`, symbol: `E${i}`, number: i + 1 })),
@@ -74,8 +84,9 @@ test('Rätsel haben genau eine richtige und auswählbare Lösung', () => {
     assert.ok(puzzles.length > 0, type);
     for (const { kind, title, puzzle } of puzzles) {
       if (kind === 'quiz') {
-        assert.equal(new Set(puzzle.options).size, 4);
-        assert.ok(puzzle.answer >= 0 && puzzle.answer < 4);
+        assert.equal(new Set(puzzle.options).size, type === 'compare' ? 2 : 4, title);
+        assert.ok(puzzle.answer >= 0 && puzzle.answer < puzzle.options.length);
+        assert.ok(puzzle.about);
         assert.doesNotMatch(puzzle.options.join(), /\(\d+\)/);
       } else if (kind === 'guess') {
         assert.ok(puzzle.answer >= puzzle.min && puzzle.answer <= puzzle.max, title);
@@ -85,11 +96,18 @@ test('Rätsel haben genau eine richtige und auswählbare Lösung', () => {
     }
   }
   const largest = makePuzzle('population', facts, random);
-  const values = largest.puzzle.options.map((name) => Number(name.split(' ')[1]));
+  const values = largest.puzzle.options.map((name) => name.charCodeAt(4));
   assert.equal(values[largest.puzzle.answer], Math.max(...values));
   const earliest = makePuzzle('launchOrder', facts, random);
   const order = earliest.puzzle.options.map((name) => Number(name.split(' ')[1]));
   assert.equal(order[earliest.puzzle.answer], Math.min(...order));
+  for (let i = 0; i < 50; i++) {
+    const { title, puzzle } = makePuzzle('compare', facts, random);
+    const [, second, first] = title.match(/als (\w+): (\w+)$/);
+    assert.equal(puzzle.answer, first > second ? 0 : 1, title);
+    const hex = makePuzzle('hex', {}, random);
+    assert.equal(Number(hex.puzzle.options[hex.puzzle.answer]), parseInt(hex.title.match(/(\w+)\?/)[1], 16));
+  }
 });
 
 test('Widersprüchliche Angaben aus Wikidata werden nicht verwendet', () => {
@@ -119,7 +137,14 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
         article('Kratersee', ['See in Mexiko']), article('Popstar', ['Sänger']), article('Transistor', ['Halbleiter']),
       ]),
     },
-    wikidata: { facts: async () => facts, notableCount: 0 },
+    wikidata: {
+      factNames: ['launches', ...Object.keys(facts).filter((name) => name !== 'launches')],
+      facts: async (name) => {
+        if (name === 'launches') throw new Error('zu langsam');
+        return facts[name];
+      },
+      notableCount: 0,
+    },
   });
   await refill.run();
   const cards = db.prepare("SELECT * FROM cards WHERE kind = 'fact' ORDER BY topic, event_date").all();
@@ -128,10 +153,12 @@ test('Nachschub füllt den Vorrat ohne Doppelte, auch wenn eine Quelle ausfällt
     ['Etwas geschieht.', 'gesch', '1947-12-23'],
     ['Etwas geschieht.', 'gesch', '1947-12-24'],
   ]);
-  assert.match(errors.mock.calls[0].arguments[0], /Artikellisten.*nicht erreichbar/);
-  const total = () => db.prepare('SELECT COUNT(*) AS count FROM cards').get().count;
-  const before = total();
-  assert.ok(before > 60);
+  const messages = errors.mock.calls.map((call) => call.arguments[0]).join();
+  assert.match(messages, /Rätseldaten.*zu langsam/);
+  assert.match(messages, /Artikellisten.*nicht erreichbar/);
+  const puzzleTypes = new Set(db.prepare("SELECT source_key AS key FROM cards WHERE kind <> 'fact'").all().map(({ key }) => puzzleType(key)));
+  assert.ok(puzzleTypes.size >= 10, [...puzzleTypes].join());
+  assert.ok(!puzzleTypes.has('launch'));
   await refill.run();
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM cards WHERE kind = 'fact'").get().count, 3);
 });

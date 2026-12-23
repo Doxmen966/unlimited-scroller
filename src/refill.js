@@ -1,4 +1,4 @@
-import { TOPICS } from './feed.js';
+import { PUZZLE_TYPE_SQL, TOPICS, puzzleType } from './feed.js';
 import { topicOfCategories } from './sources/topics.js';
 import { PUZZLE_TYPES, makePuzzle } from './sources/wikidata.js';
 import { BATCH_SIZE } from './sources/wikipedia.js';
@@ -9,7 +9,7 @@ const RUN_EVERY_MS = 15 * 60 * 1000;
 const RUN_SOON_MS = 2 * 60 * 1000;
 const LOW_STOCK = 60;
 
-const PUZZLE_STOCK = 80;
+const PUZZLES_PER_TYPE = 6;
 const FACT_STOCK = 40; // je Thema
 const TEASER_STOCK = 200; // noch ungeprüfte „Schon gewusst?“-Beiträge
 const TEASER_CARDS = 150;
@@ -123,21 +123,39 @@ export function createRefill({ db, wikipedia, wikidata, afterRun, now = () => ne
   }
 
   async function updateFacts() {
-    if (!isOlderThan('facts_at', LIST_MAX_AGE)) return;
-    set('facts', JSON.stringify(await wikidata.facts()));
-    set('facts_at', now().getTime());
+    // Jede Tabelle einzeln: Eine langsame Abfrage darf die anderen nicht verhindern.
+    let failure;
+    for (const name of wikidata.factNames) {
+      if (!isOlderThan(`facts_at_${name}`, LIST_MAX_AGE)) continue;
+      try {
+        const rows = await wikidata.facts(name);
+        set('facts', JSON.stringify({ ...JSON.parse(get('facts') ?? '{}'), [name]: rows }));
+        set(`facts_at_${name}`, now().getTime());
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (failure) throw failure;
   }
 
   function makePuzzles() {
-    const facts = JSON.parse(get('facts') ?? 'null');
-    const types = facts ? PUZZLE_TYPES : ['bits'];
-    let missing = (facts ? PUZZLE_STOCK : 5)
-      - count("SELECT COUNT(*) AS count FROM cards WHERE kind <> 'fact' AND seen_at IS NULL AND reported = 0");
-    for (let attempt = 0; missing > 0 && attempt < 1000; attempt++) {
-      const type = types[attempt % types.length];
-      const puzzle = makePuzzle(type, facts, random);
-      if (puzzle) missing -= saveCard(puzzle);
-    }
+    const facts = JSON.parse(get('facts') ?? '{}');
+    // Der Vorrat gilt je Rätselart, sonst verdrängt eine häufige Art die anderen.
+    const stock = new Map(db.prepare(
+      `SELECT ${PUZZLE_TYPE_SQL} AS type, COUNT(*) AS count FROM cards
+       WHERE kind <> 'fact' AND seen_at IS NULL AND reported = 0 GROUP BY type`,
+    ).all().map((row) => [row.type, row.count]));
+    transaction(() => {
+      for (const type of PUZZLE_TYPES) {
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const puzzle = makePuzzle(type, facts, random);
+          if (!puzzle) continue;
+          const key = puzzleType(puzzle.sourceKey);
+          if ((stock.get(key) ?? 0) >= PUZZLES_PER_TYPE) break;
+          stock.set(key, (stock.get(key) ?? 0) + saveCard(puzzle));
+        }
+      }
+    });
   }
 
   async function makeCards(candidates) {

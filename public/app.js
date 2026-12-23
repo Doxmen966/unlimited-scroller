@@ -37,17 +37,30 @@ const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p
 const link = (url, text) =>
   `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(text)}</a>`;
 
-function topicLine(card) {
-  const prefix = card.kind === 'fact' ? '' : 'Rätsel, ';
-  if (!card.eventDate) return prefix + TOPICS[card.topic];
-  const [year, month, day] = card.eventDate.split('-').map(Number);
+const TOPIC_ICONS = {
+  natur: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8',
+  tech: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1',
+  it: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15',
+  geo: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z',
+  gesch: 'M4 9.5L12 4l8 5.5zM6 10v8M10 10v8M14 10v8M18 10v8M3.5 20.5h17',
+};
+
+function dateHtml({ eventDate }) {
+  if (!eventDate) return '';
+  const [year, month, day] = eventDate.split('-').map(Number);
   const now = new Date();
-  if (now.getMonth() + 1 === month && now.getDate() === day) {
-    return `${prefix}Heute vor ${now.getFullYear() - year} Jahren`;
-  }
+  const isDay = (date) => date.getMonth() + 1 === month && date.getDate() === day;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const when = isDay(now) ? `Heute vor ${now.getFullYear() - year} Jahren`
+    : isDay(tomorrow) ? `Morgen vor ${tomorrow.getFullYear() - year} Jahren`
+      : `Vor rund ${now.getFullYear() - year} Jahren`;
   const date = new Date(2000, month - 1, day).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
-  return `${prefix}${TOPICS[card.topic]}, ${date} ${year}`;
+  return `<p class="date"><b>${date} ${year}</b><span>${when}</span></p>`;
 }
+
+const topicHtml = (card) => `<p class="topic">
+  <span class="badge ${card.topic}">${icon(TOPIC_ICONS[card.topic])}${TOPICS[card.topic]}</span>
+  ${card.kind === 'fact' ? '' : '<span class="kind">Rätsel</span>'}</p>`;
 
 function puzzleHtml({ kind, puzzle }) {
   if (kind === 'quiz') {
@@ -68,7 +81,9 @@ function cardHtml(card) {
     ? `<div class="picture"><img src="${card.image}" alt="" decoding="async"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></div>`
     : '';
   const source = card.sourceUrl ? `<p class="source">Quelle: ${link(card.sourceUrl, card.sourceName)}</p>` : '';
-  const text = `<p class="text">${escape(card.text)}</p>${source}`;
+  const context = card.hasContext
+    ? `<details class="context"><summary>Mehr dazu</summary><div aria-live="polite"></div></details>` : '';
+  const text = `<p class="text">${escape(card.text)}</p>${context}${source}`;
   const credit = card.credit && card.image
     ? `<p class="source credit">Bild: ${card.licenseUrl ? link(card.licenseUrl, card.credit) : escape(card.credit)}</p>`
     : '';
@@ -76,7 +91,7 @@ function cardHtml(card) {
     ? text
     : `${puzzleHtml(card)}<div class="solution" aria-live="polite" hidden><p class="text"><b class="verdict"></b></p>${text}</div>`;
   return `${picture}<div class="content">
-    <p class="topic">${escape(topicLine(card))}</p>
+    ${topicHtml(card)}${dateHtml(card)}
     <h2${card.title.length > 75 ? ' class="long"' : ''}>${escape(card.title)}</h2>
     ${body}${credit}
     <div class="actions">
@@ -247,6 +262,23 @@ async function change(item, changes) {
   }
 }
 
+async function showContext(details, { card }) {
+  if (!details.open || details.dataset.loaded) return;
+  const target = $('div', details);
+  target.innerHTML = '<p class="text">Wird geladen …</p>';
+  try {
+    const { title, url, paragraphs } = await api(`/api/cards/${card.id}/context`);
+    target.innerHTML = paragraphs.length
+      ? paragraphs.map((paragraph) => `<p class="text">${escape(paragraph)}</p>`).join('')
+        + `<p class="source">Auszug aus ${link(url, `Wikipedia, „${title}“, CC BY-SA 4.0`)}</p>`
+      : `<p class="text">Der Artikel enthält nicht mehr dazu. ${link(url, 'Trotzdem ansehen')}</p>`;
+    details.dataset.loaded = 'true';
+  } catch (error) {
+    report(error);
+    target.innerHTML = '<p class="text">Gerade nicht erreichbar. Klappe es gleich noch einmal auf.</p>';
+  }
+}
+
 async function reportCard(item, reported) {
   await api(`/api/cards/${item.card.id}`, { reported });
   let hint = item.element.querySelector('.reported');
@@ -341,6 +373,10 @@ feed.addEventListener('click', ({ target }) => {
   else if (action === 'report') reportCard(item, true).catch(report);
   else if (action) change(item, { opinion: card.opinion === action ? null : action });
 });
+// „toggle“ steigt nicht auf, daher in der Einfangphase.
+feed.addEventListener('toggle', ({ target }) => {
+  if (target.matches('.context')) showContext(target, itemOf(target));
+}, true);
 feed.addEventListener('input', ({ target }) => {
   if (target.type !== 'range') return;
   const { card, element } = itemOf(target);
@@ -350,14 +386,19 @@ addEventListener('keydown', (event) => {
   if (dialog.open || event.target.matches('input, select')) return;
   const step = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
   if (!step) return;
+  if (event.target.closest?.('summary, dialog')) return;
   event.preventDefault();
-  scrollToItem(current + step);
+  // Lange Karten erst zu Ende zeigen, dann weiterblättern.
+  const { element } = items[current];
+  const rest = step > 0 ? element.scrollHeight - element.clientHeight - element.scrollTop : element.scrollTop;
+  if (rest > 2) element.scrollBy({ top: step * element.clientHeight * 0.7, behavior: 'smooth' });
+  else scrollToItem(current + step);
 });
 
 /* ---------- Dein Geschmack ---------- */
 
 async function showTaste() {
-  const { weights, saved, unseen, restEvery: rest } = await api('/api/taste');
+  const { weights, saved, recent, unseen, restEvery: rest } = await api('/api/taste');
   const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
   const max = Math.max(...Object.values(weights));
   $('#bars').innerHTML = Object.entries(TOPICS).map(([topic, name]) =>
@@ -365,9 +406,10 @@ async function showTaste() {
   for (const [topic, weight] of Object.entries(weights)) {
     $(`#bars .${topic}`).style.width = `${weight / max * 100}%`;
   }
-  $('#saved').innerHTML = saved.length
-    ? `<ul>${saved.map(({ title, sourceUrl }) => `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`
-    : '<p>Noch nichts gemerkt.</p>';
+  const list = (cards) => `<ul>${cards.map(({ title, sourceUrl }) =>
+    `<li>${sourceUrl ? link(sourceUrl, title) : escape(title)}</li>`).join('')}</ul>`;
+  $('#saved').innerHTML = saved.length ? list(saved) : '<p>Noch nichts gemerkt.</p>';
+  $('#recent').innerHTML = recent.length ? list(recent) : '<p>Noch nichts gesehen.</p>';
   $('#rest').value = rest;
   $('#stock').textContent = `Ungesehene Karten auf Vorrat: ${unseen.toLocaleString('de-DE')}`;
   if (!dialog.open) dialog.showModal();
@@ -386,6 +428,24 @@ $('#rest').addEventListener('change', async ({ target }) => {
   } catch (error) {
     report(error);
   }
+});
+const restart = $('#restart');
+restart.addEventListener('click', async () => {
+  if (!restart.dataset.sure) {
+    restart.dataset.sure = 'true';
+    restart.textContent = 'Wirklich alles noch einmal zeigen?';
+    return;
+  }
+  try {
+    await api('/api/restart', {});
+    location.reload();
+  } catch (error) {
+    report(error);
+  }
+});
+dialog.addEventListener('close', () => {
+  delete restart.dataset.sure;
+  restart.textContent = 'Von vorne anfangen';
 });
 $('#reset').addEventListener('click', async () => {
   try {

@@ -1,3 +1,5 @@
+import { articleUrl } from './wikipedia.js';
+
 const ENDPOINT = 'https://query.wikidata.org/sparql';
 const SOURCE = 'Wikidata (CC0)';
 
@@ -103,10 +105,98 @@ const card = (topic, kind, key, item, fields) => ({
 });
 
 function quiz(topic, key, item, options, correct, title, text) {
-  return card(topic, 'quiz', key, item, { title, text, puzzle: { options, answer: options.indexOf(correct) } });
+  return card(topic, 'quiz', key, item, {
+    title, text, puzzle: { options, answer: options.indexOf(correct), about: item.title },
+  });
 }
 
+/** Rechenaufgabe: Die Lösung ist berechnet, die Quelle erklärt den Hintergrund. */
+function calculated(topic, key, article, options, correct, title, text) {
+  return {
+    topic, kind: 'quiz', sourceKey: `wikidata:${key}`, title, text,
+    sourceName: `Wikipedia, „${article}“`, sourceUrl: articleUrl(article),
+    puzzle: { options: options.map(String), answer: options.indexOf(correct), about: article },
+  };
+}
+
+const prime = (index) => {
+  let found = 0;
+  for (let number = 2; ; number++) {
+    let divisor = 2;
+    while (divisor * divisor <= number && number % divisor) divisor++;
+    if (divisor * divisor > number && found++ === index) return number;
+  }
+};
+const fibonacci = (index) => {
+  let [a, b] = [1, 1];
+  for (let i = 0; i < index; i++) [a, b] = [b, a + b];
+  return a;
+};
+const SEQUENCES = [
+  { name: 'die Quadratzahlen', article: 'Quadratzahl', first: 1, next: (n) => n * n },
+  { name: 'die Dreieckszahlen', article: 'Dreieckszahl', first: 2, next: (n) => n * (n + 1) / 2 },
+  { name: 'die Primzahlen', article: 'Primzahl', first: 1, next: prime },
+  { name: 'die Fibonacci-Zahlen: Jede ist die Summe der beiden davor', article: 'Fibonacci-Folge', first: 2, next: fibonacci },
+  { name: 'die Kubikzahlen', article: 'Kubikzahl', first: 1, next: (n) => n ** 3 },
+  { name: 'die Zweierpotenzen', article: 'Zweierpotenz', first: 1, next: (n) => 2 ** n },
+];
+
 const generators = {
+  country({ states }, rng) {
+    const state = random(states, rng);
+    if (state.capital === state.title || DISPUTED_CAPITAL.has(state.id)) return null;
+    const others = choose(states, 3, rng, (other) => other !== state);
+    if (!others) return null;
+    const options = shuffle([state, ...others], rng).map(({ title }) => title);
+    return quiz('geo', `country:${state.id}`, state, options, state.title,
+      `Zu welchem Land gehört die Hauptstadt ${state.capital}?`, `${state.capital} ist die Hauptstadt: ${state.title}.`);
+  },
+
+  compare({ states }, rng) {
+    const pair = choose(states, 2, rng, (state, [other]) => state.area > 1000
+      && (!other || Math.max(state.area, other.area) >= 1.3 * Math.min(state.area, other.area)));
+    if (!pair) return null;
+    const [first, second] = pair;
+    const larger = first.area > second.area ? first : second;
+    return quiz('geo', `compare:${first.id}-${second.id}`, larger, ['Stimmt', 'Stimmt nicht'],
+      larger === first ? 'Stimmt' : 'Stimmt nicht',
+      `Stimmt das? Größere Fläche als ${second.title}: ${first.title}`,
+      `${pair.map((state) => `${state.title}: ${format(Math.round(state.area))} km²`).join('. ')}.`);
+  },
+
+  letters({ states }, rng) {
+    const usable = states.filter(({ title }) => /^\p{L}{5,11}$/u.test(title));
+    if (!usable.length) return null;
+    const state = random(usable, rng);
+    const others = choose(usable, 3, rng, (other) => other !== state
+      && Math.abs(other.title.length - state.title.length) <= 1);
+    const mixed = shuffle([...state.title.toUpperCase()], rng).join(' ');
+    if (!others || mixed.replaceAll(' ', '') === state.title.toUpperCase()) return null;
+    return quiz('geo', `letters:${state.id}`, state, shuffle([state, ...others], rng).map(({ title }) => title), state.title,
+      `Buchstabensalat: Welches Land steckt in ${mixed}?`, `Richtig sortiert ergibt das ${state.title}.`);
+  },
+
+  hex(_, rng) {
+    const answer = 17 + Math.floor(rng() * 239);
+    const wrong = choose([answer + 16, answer - 16, answer + 1, answer - 1, answer + 10, answer - 10], 3, rng, (value) => value > 0);
+    const [high, low] = [Math.floor(answer / 16), answer % 16];
+    return calculated('it', `hex:${answer}`, 'Hexadezimalsystem', shuffle([answer, ...wrong], rng), answer,
+      `Welche Zahl ist hexadezimal ${answer.toString(16).toUpperCase()}?`,
+      `${high} × 16 + ${low} = ${answer}. Im Hexadezimalsystem stehen A bis F für 10 bis 15.`);
+  },
+
+  sequence(_, rng) {
+    const { name, article, next, first } = random(SEQUENCES, rng);
+    const start = first + Math.floor(rng() * 5);
+    const shown = [0, 1, 2, 3, 4].map((step) => next(start + step));
+    const answer = next(start + 5);
+    const step = Math.max(2, Math.round((answer - shown[4]) / 3));
+    const wrong = choose([answer + step, answer - step, answer + 2 * step, answer + 1, answer - 1], 3, rng, (value) => value > shown[4]);
+    if (!wrong) return null;
+    return calculated('natur', `sequence:${article}-${start}`, article, shuffle([answer, ...wrong], rng), answer,
+      `Wie geht es weiter? ${shown.join(', ')}, …`, `Als Nächstes kommt ${answer}. Das sind ${name}.`);
+  },
+
   capital({ states }, rng) {
     const state = random(states, rng);
     if (state.capital === state.title || DISPUTED_CAPITAL.has(state.id)) return null;
@@ -130,7 +220,7 @@ const generators = {
     return card('geo', 'guess', `height:${mountain.id}`, mountain, {
       title: `Wie hoch ist dieser Berg: ${cleanTitle(mountain.title)}?`,
       text: `${cleanTitle(mountain.title)} ist ${format(height)} Meter hoch.`,
-      puzzle: { min: 0, max: 9000, step: 50, start: 4500, answer: height, unit: 'm' },
+      puzzle: { min: 0, max: 9000, step: 50, start: 4500, answer: height, unit: 'm', about: mountain.title },
     });
   },
 
@@ -192,24 +282,32 @@ function year(topic, key, items, title, text, rng) {
   return card(topic, 'guess', `${key}:${item.id}`, item, {
     title: title(name),
     text: text(name, item.year),
-    puzzle: { min: 1955, max: new Date().getFullYear(), step: 1, start: 1990, answer: item.year, year: true },
+    puzzle: { min: 1955, max: new Date().getFullYear(), step: 1, start: 1990, answer: item.year, year: true, about: item.title },
   });
 }
+
+// Welche Tabelle ein Rätsel braucht. Was hier fehlt, wird nur berechnet.
+const NEEDS = {
+  country: 'states', compare: 'states', letters: 'states', capital: 'states', population: 'states', area: 'states',
+  mountain: 'mountains', element: 'elements', launch: 'launches', launchOrder: 'launches',
+  software: 'software', events: 'events',
+};
 
 export const PUZZLE_TYPES = Object.keys(generators);
 
 /** Baut ein Rätsel aus geprüften Tabellen oder liefert null, wenn die Auswahl nicht passt. */
-export const makePuzzle = (type, facts, rng = Math.random) => generators[type](facts, rng);
+export function makePuzzle(type, facts, rng = Math.random) {
+  const needed = NEEDS[type];
+  if (needed && !facts[needed]?.length) return null;
+  return generators[type](facts, rng);
+}
 
 export function createWikidata(http) {
   const sparql = async (query) =>
     parseRows(await http.json(`${ENDPOINT}?${new URLSearchParams({ format: 'json', query })}`));
   return {
-    async facts() {
-      const facts = {};
-      for (const [name, query] of Object.entries(QUERIES)) facts[name] = unambiguous(await sparql(query));
-      return facts;
-    },
+    factNames: Object.keys(QUERIES),
+    facts: async (name) => unambiguous(await sparql(QUERIES[name])),
     notableCount: NOTABLE.length,
     async notableArticles(index) {
       const [topic, links, classes] = NOTABLE[index];

@@ -26,11 +26,12 @@ const http = createHttp({
   userAgent: `unlimited-scroller/${version} (${contact || 'private self-hosted feed reader'})`,
 });
 const images = createImages({ db, dataDir, fetchBytes: http.bytes });
+const wikipedia = createWikipedia(http);
 const refill = createRefill({
-  db, wikipedia: createWikipedia(http), wikidata: createWikidata(http), afterRun: images.maintain,
+  db, wikipedia, wikidata: createWikidata(http), afterRun: images.maintain,
 });
 
-const server = createApp({ db, version, getImage: images.getImage });
+const server = createApp({ db, version, getImage: images.getImage, loadContext: wikipedia.context });
 const stopRefill = refill.start();
 server.listen(port, () => console.log(`Unlimited Scroller ${version} läuft auf Port ${port}`));
 
