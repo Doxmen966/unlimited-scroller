@@ -243,6 +243,9 @@ main::-webkit-scrollbar,
 /* Videos */
 .video { background: #000; }
 
+/* Vorschaubilder tragen oft Schrift, daher nichts abschneiden. */
+.video img { object-fit: contain; }
+
 .video video {
   width: 100%;
   height: 100%;
