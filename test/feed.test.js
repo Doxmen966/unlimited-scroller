@@ -114,6 +114,17 @@ test('Von vorne anfangen zeigt Gesehenes wieder und behält Gemerktes', async (t
   assert.deepEqual(cards.map(({ id, saved }) => [id, saved]), [[first, true]]);
 });
 
+test('Alles zurücksetzen löscht jede Spur, aber nicht den Vorrat', async (t) => {
+  const db = tempDatabase(t);
+  const id = addCard(db);
+  const app = await start(t, db);
+  await app.post(`/api/cards/${id}`, { seen: true, saved: true, opinion: 'like', reported: true });
+  await app.post('/api/settings', { restEvery: 0 });
+  assert.equal((await app.post('/api/reset', {})).status, 200);
+  const taste = await app.get('/api/taste');
+  assert.deepEqual([taste.weights.natur, taste.saved, taste.recent, taste.restEvery, taste.unseen], [3, [], [], 8, 1]);
+});
+
 test('Hintergrund wird einmal geladen und gespeichert, Ausfälle nicht', async (t) => {
   t.mock.method(console, 'error', () => {});
   const db = tempDatabase(t);

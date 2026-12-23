@@ -116,6 +116,13 @@ export function createApi(db, loadContext) {
       return { ok: true };
     },
 
+    /** Stellt den Zustand wie nach der Installation her, behält aber den Kartenvorrat. */
+    resetAll() {
+      db.exec(`UPDATE cards SET seen_at = NULL, opinion = NULL, saved = 0, reported = 0;
+               DELETE FROM meta WHERE key = 'rest_every';`);
+      return { ok: true };
+    },
+
     updateSettings(body) {
       if (!REST_CHOICES.includes(body.restEvery)) throw new BadRequest('Unbekannter Pausenabstand');
       saveSetting.run('rest_every', String(body.restEvery));

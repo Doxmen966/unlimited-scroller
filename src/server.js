@@ -57,6 +57,7 @@ export function createApp({ db, version, getImage = async () => null, loadContex
     ['GET', /^\/api\/taste$/, () => api.taste()],
     ['GET', /^\/api\/cards\/(\d+)\/context$/, ({ params }) => api.context(Number(params[0]))],
     ['POST', /^\/api\/restart$/, () => api.restart()],
+    ['POST', /^\/api\/reset$/, () => api.resetAll()],
     ['POST', /^\/api\/taste\/reset$/, () => api.resetTaste()],
     ['POST', /^\/api\/settings$/, ({ body }) => api.updateSettings(body)],
     ['POST', /^\/api\/cards\/(\d+)$/, ({ body, params }) => api.updateCard(Number(params[0]), body)],
