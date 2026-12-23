@@ -26,8 +26,9 @@ const playable = (url) => VIDEO_HOSTS.some((host) => url.startsWith(`${host}/`))
 /** Liest eine Datei aus Wikimedia Commons, null bei ungeeigneten. */
 export function parseClip({ title, videoinfo, globalusage = [] }) {
   const info = videoinfo?.[0];
-  const name = title.replace(/^[^:]+:/, '').replace(/\.\w+$/, '').replace(/ ?\(CC[^)]*\)$/, '');
-  const articles = globalusage.map((usage) => usage.title.replaceAll('_', ' '));
+  const name = title.replace(/^[^:]+:/, '').replace(/\.\w+$/, '').replace(/ ?\((CC|ZDF).*$/, '');
+  const articles = globalusage.map((usage) => usage.title.replaceAll('_', ' '))
+    .filter((article) => !article.startsWith('Terra X')); // Artikel über die Sendung selbst
   const meta = (key) => info?.extmetadata?.[key]?.value ?? '';
   const license = meta('LicenseShortName');
   const artist = plain(meta('Attribution') || meta('Artist'));

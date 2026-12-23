@@ -73,6 +73,8 @@ test('Kategorien ergeben ein Thema oder nichts', () => {
   assert.equal(topicOfCategories(['Gegründet 1956']), null);
   // Wortteile dürfen nicht täuschen: Mitglied ist kein Lied, Transport kein Sport.
   assert.equal(topicOfCategories(['Mitglied der Akademie', 'Person (Hamburg )', 'Transport', 'Verband', 'Geologe']), 'natur');
+  assert.equal(topicOfCategories(['Staat in Afrika', 'Verwaltungseinheit als Namensgeber für einen Asteroiden']), 'geo');
+  assert.equal(topicOfCategories(['Arzneistoff', 'Psychotroper Wirkstoff']), 'medizin');
 });
 
 test('Jede Kategorie hat Farbe und Quelle, jede Rätselart gehört zu einer Gruppe', () => {
@@ -333,7 +335,7 @@ test('Bilder werden einmal geladen und danach aus dem Speicher geliefert', async
   assert.equal(calls, 3, 'altes Bild wurde gelöscht und bei Bedarf neu geladen');
 });
 
-const clip = (title, { license = 'CC BY 4.0', categories = '', seconds = 91.6, usage = ['Bahamas', 'Blue_Hole_(Geologie)'] } = {}) => ({
+const clip = (title, { license = 'CC BY 4.0', categories = '', seconds = 91.6, usage = ['Terra X (Reihe)', 'Bahamas', 'Blue_Hole_(Geologie)'] } = {}) => ({
   title: `File:${title}.webm`,
   globalusage: usage.map((name) => ({ title: name })),
   videoinfo: [{

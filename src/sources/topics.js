@@ -100,15 +100,15 @@ const CATEGORY_RULES = [
   ['auto', /automobil|kraftfahrzeug|pkw|motorrad|kraftwagen|omnibus|kleinwagen|sportwagenmodell/i],
   ['sport', /(?<!tran)sport|fußball|olympi|turnier|rennfahrer|rennstrecke|leichtathlet|boxer|radrenn|schwimmer \(|turner \(/i],
   ['film', /film|fernseh|schauspiel|hörfunk|sitcom/i],
-  ['musik', /album|(?<!g)lied\b|sänger|musik|\bband\b|rockband|popband|oper\b|komponist|orgel|orchester|pianist|instrument \(/i],
+  ['musik', /album|(?<!g)lied\b|sänger|musik|\bband\b|rockband|popband|(?<!tr)oper\b|komponist|orgel|orchester|pianist|instrument \(/i],
   ['spiele', /computerspiel|brettspiel|kartenspiel|spielkonsole|^spiel|spielzeug|schach/i],
   ['it', /informatik|software|programmier|betriebssystem|computer|internet|algorithm|kryptolog|datenbank|netzwerkprotokoll|dateiformat|künstliche intelligenz/i],
   ['weltraum', /astronom|raumfahrt|raumsonde|satellit|weltraum|exoplanet|asteroid|\bstern\b|sternbild|galaxie|meteorit|teleskop|planet/i],
   ['urzeit', /dinosaur|fossil|paläont|ausgestorbene/i],
   ['wetter', /meteorolog|wetter|klima|wolke|\bwind\b|sturm/i],
   ['mathe', /mathemati|geometrie|zahlentheorie|\blogik/i],
-  ['tiere', /botanik|zoolog|vögel|vogel|käfer|falter|insekt|spinne|säugetier|fische|pilz|pflanze|gewächse|echsen|schlangen|frosch|baumart|endemisch|libelle|fledermäuse|mykologie|hunderasse|tierart|individuelle(s|r) (tier|baum)/i],
-  ['medizin', /medizin|krankheit|arzneimittel|anatomie|chirurg|\barzt|virus|bakteri|hygiene/i],
+  ['tiere', /botanik|zoolog|vögel|vogel|käfer|falter|insekt|spinne|säugetier|fische|pilz|pflanze|gewächse|echsen|schlangen|frosch|baumart|endemisch|libelle|fledermäuse|rüsseltiere|katzen|raubtiere|haustier|huftiere|mykologie|hunderasse|tierart|individuelle(s|r) (tier|baum)/i],
+  ['medizin', /medizin|krankheit|arzneimittel|anatomie|chirurg|\barzt|virus|bakteri|hygiene|arzneistoff|hormon|organsystem|zelltyp/i],
   ['essen', /speise|gericht\b.*küche|küche|getränk|gebäck|wurst|käse|\bbier|\bwein|lebensmittel|backware|süßware|gemüse|kochen|koch \(|restaurant|kaffee/i],
   ['arch', /archäolog|ausgrabung|steinzeit|bronzezeit|eisenzeit|ägyptolog/i],
   ['mythen', /mytholog|gottheit|fabelwesen|sagengestalt|sage\b|religion|kloster|heilige|bibel|bischof|papst|christentum|christlich|judentum|islam|buddhis|hinduis|theolog/i],
@@ -118,14 +118,18 @@ const CATEGORY_RULES = [
   ['kunst', /gemälde|maler|bildhauer|skulptur|kunstwerk|bildende kunst|grafiker|museum|plastik|fotograf|denkmal/i],
   ['bau', /architekt|bauwerk|brücke|turm|\bburg |\bschloss |erbaut|kirchengebäude|hochhaus|tunnel|baudenkmal|kulturdenkmal/i],
   ['lit', /literatur|literarisch|roman\b|erzählung|schriftsteller|autor\b|dichtung|lyrik|comic|theater|drama/i],
-  ['tech', /technik|flugzeug|luftschiff|maschine|erfind|ingenieur|kraftwerk|bergwerk|schiffs?typ|schiff \(|u-boot|seilbahn|messgerät|werkstoff|talsperre|bahnstrecke|lokomotive/i],
-  ['natur', /physik|chemi|biolog|geolog|mineral|vulkan|naturforsch|genetik/i],
-  ['geo', /^(insel|berg|see|fluss|gebirge|wüste|höhle|gletscher|bucht|meerenge|wasserfall|nationalpark|halbinsel|tal|pass|kap|moor|atoll|schlucht|landschaft)\b|inselgruppe|geographie|geografie|grenze|exklave|flusssystem|gewässer|naturschutzgebiet|unesco-welterbe/i],
-  ['wirtschaft', /wirtschaft|unternehme|marke\b|münze|währung|bank\b|zeitung|recht |politik|brauch|mode\b|kleidung/i],
+  ['tech', /technik|flugzeug|luftschiff|maschine|erfind|ingenieur|kraftwerk|bergwerk|schiffs?typ|schiff \(|u-boot|seilbahn|messgerät|werkstoff|talsperre|bahnstrecke|lokomotive|schienenverkehr|hochgeschwindigkeitszug|energie/i],
+  ['natur', /physik|chemi|biolog|geolog|mineral|vulkan|naturforsch|genetik|ökolog/i],
+  ['geo', /^(insel|berg|see|fluss|gebirge|wüste|höhle|gletscher|bucht|meerenge|wasserfall|nationalpark|halbinsel|tal|pass|kap|moor|atoll|schlucht|landschaft)\b|inselgruppe|geographie|geografie|\bstaat in\b|grenze|exklave|flusssystem|gewässer|naturschutzgebiet|unesco-welterbe/i],
+  ['wirtschaft', /wirtschaft|unternehme|marke\b|münze|währung|bank\b|zeitung|recht |politik|brauch|mode\b|kleidung|volkskunde|soziolog|gesellschaft/i],
   ['gesch', /geschichte|historisch|antike|römisch|mittelalter|altertum|schlacht|krieg|konflikt|kaiserreich|^ereignis|handschrift|numismatik|schiffbruch|expedition/i],
 ];
 
-export function topicOfCategories(categories) {
+// „Namensgeber für einen Asteroiden“ sagt nichts über das Thema.
+const MEANINGLESS = /namensgeber|^Wikipedia:/i;
+
+export function topicOfCategories(all) {
+  const categories = all.filter((name) => !MEANINGLESS.test(name));
   if (isUnwanted(categories)) return null;
   let best = null;
   for (const [topic, rule] of CATEGORY_RULES) {
