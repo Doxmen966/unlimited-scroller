@@ -429,24 +429,28 @@ $('#rest').addEventListener('change', async ({ target }) => {
     report(error);
   }
 });
-const restart = $('#restart');
-restart.addEventListener('click', async () => {
-  if (!restart.dataset.sure) {
-    restart.dataset.sure = 'true';
-    restart.textContent = 'Wirklich alles noch einmal zeigen?';
-    return;
-  }
-  try {
-    await api('/api/restart', {});
-    location.reload();
-  } catch (error) {
-    report(error);
-  }
-});
-dialog.addEventListener('close', () => {
-  delete restart.dataset.sure;
-  restart.textContent = 'Von vorne anfangen';
-});
+// Beide Knöpfe lassen sich nicht rückgängig machen, daher erst nach einem zweiten Tipp.
+for (const [id, path] of [['#restart', '/api/restart'], ['#reset-all', '/api/reset']]) {
+  const button = $(id);
+  const label = button.textContent;
+  button.addEventListener('click', async () => {
+    if (!button.dataset.sure) {
+      button.dataset.sure = 'true';
+      button.textContent = 'Wirklich? Noch einmal tippen';
+      return;
+    }
+    try {
+      await api(path, {});
+      location.reload();
+    } catch (error) {
+      report(error);
+    }
+  });
+  dialog.addEventListener('close', () => {
+    delete button.dataset.sure;
+    button.textContent = label;
+  });
+}
 $('#reset').addEventListener('click', async () => {
   try {
     await api('/api/taste/reset', {});
