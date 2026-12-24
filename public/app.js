@@ -72,17 +72,11 @@ function puzzleHtml({ kind, puzzle }) {
 }
 
 const PLAY = 'M8 5.5v13l11-6.5z';
-const isAndroid = /Android/.test(navigator.userAgent);
 
-/** Auf Android direkt in die YouTube-App, sonst und ohne die App auf die Webseite. */
-function youtubeUrl(id) {
-  const url = `https://www.youtube.com/watch?v=${id}`;
-  return isAndroid
-    ? `intent://www.youtube.com/watch?v=${id}#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=${encodeURIComponent(url)};end`
-    : url;
-}
+// Bewusst ein normaler Link: Android reicht ihn an die YouTube-App weiter. Eine „intent:“-Adresse
+// endet in Brave mit einer Fehlerseite, wenn dort YouTube-Links im Browser bleiben sollen.
 const youtubeLink = ({ youtube }, attributes, content) =>
-  `<a href="${escape(youtubeUrl(youtube))}"${isAndroid ? '' : ' target="_blank"'} rel="noopener noreferrer" ${attributes}>${content}</a>`;
+  `<a href="https://www.youtube.com/watch?v=${escape(youtube)}" target="_blank" rel="noopener noreferrer" ${attributes}>${content}</a>`;
 
 function videoHtml({ image, video }) {
   const preview = image ? `<img src="${image}" alt="" decoding="async">` : '';

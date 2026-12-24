@@ -33,6 +33,8 @@ Die App hat noch keine Anmeldung, auch Profile sind nicht geschützt. Bitte nur 
 
 Die App braucht dafür eine HTTPS-Adresse, zum Beispiel über `tailscale serve`. In Brave oder Chrome auf Android die Adresse öffnen, dann **Menü ⋮ → Zum Startbildschirm hinzufügen → Installieren**. Danach startet sie im Vollbild.
 
+Öffnen YouTube-Karten in Brave statt in der YouTube-App, in Brave unter **Einstellungen → Media** die Option zum Öffnen von YouTube-Links in Brave ausschalten.
+
 ## Woher die Karten kommen
 
 | Quelle | Wofür |
