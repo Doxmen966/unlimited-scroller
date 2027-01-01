@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { openDatabase } from '../src/database.js';
 import { createApp } from '../src/server.js';
 import { tempDir } from './helpers.js';
@@ -34,6 +36,28 @@ test('Daten einer neueren App-Version werden nicht angefasst', (t) => {
   db.exec('PRAGMA user_version = 999');
   db.close();
   assert.throws(() => openDatabase(dir), /neueren App-Version/);
+});
+
+test('Schreiben wartet, während eine Sicherung die Datenbank liest', async (t) => {
+  const dir = tempDir(t);
+  const db = openDatabase(dir);
+  t.after(() => db.close());
+  // Eigener Thread, weil das Warten diesen hier anhält.
+  const reader = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(workerData);
+    db.exec('BEGIN');
+    db.prepare('SELECT * FROM meta').all();
+    parentPort.postMessage('liest');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    db.exec('COMMIT');
+    db.close();`, { eval: true, workerData: join(dir, 'scroller.db') });
+  const finished = once(reader, 'exit');
+  await once(reader, 'message');
+  db.exec("INSERT INTO meta (key, value) VALUES ('probe', '1')");
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'probe'").get().value, '1');
+  await finished;
 });
 
 test('Startseite und Status werden ausgeliefert', async (t) => {
