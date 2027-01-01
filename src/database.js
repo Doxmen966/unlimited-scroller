@@ -2,6 +2,10 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+// So lange wartet ein Schreibvorgang, wenn etwa eine Sicherung die Datenbank gerade liest.
+// Unter den 5 Sekunden der Statusprüfung im Dockerfile, denn währenddessen steht der Server still.
+const BUSY_TIMEOUT_MS = 3000;
+
 // Jeder Eintrag hebt das Schema um eine Version an. Bereits veröffentlichte
 // Einträge nie ändern, sondern unten einen neuen anhängen: So übernimmt ein
 // Update die vorhandenen Daten.
@@ -145,7 +149,7 @@ const migrations = [
 
 export function openDatabase(dataDir, version = migrations.length) {
   mkdirSync(dataDir, { recursive: true });
-  const db = new DatabaseSync(join(dataDir, 'scroller.db'));
+  const db = new DatabaseSync(join(dataDir, 'scroller.db'), { timeout: BUSY_TIMEOUT_MS });
   try {
     // Bewusst kein WAL: Unraid legt appdata oft über ein FUSE-Dateisystem ab,
     // auf dem der gemeinsame WAL-Speicher unzuverlässig ist.

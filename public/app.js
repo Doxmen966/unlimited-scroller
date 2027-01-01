@@ -247,14 +247,29 @@ function reroll() {
   fill();
 }
 
+// Angezeigte Karten, von denen der Server noch nichts weiß.
+const unsent = new Set();
+
+/** Meldet die aktuelle Karte als gesehen und holt nach, was vorher nicht ankam. */
 function markSeen() {
   const item = items[current];
-  if (!item?.card || item.seen) return;
-  item.seen = true;
-  api(`/api/cards/${item.card.id}`, { seen: true }).catch((error) => {
-    item.seen = false;
+  if (item?.card && !item.shown) {
+    item.shown = true;
+    unsent.add(item);
+  }
+  for (const waiting of unsent) sendSeen(waiting);
+}
+
+async function sendSeen(item) {
+  unsent.delete(item);
+  try {
+    await api(`/api/cards/${item.card.id}`, { seen: true });
+    item.seen = true;
+  } catch (error) {
+    // Lehnt der Server die Karte ab, etwa weil es sie nicht mehr gibt, hilft kein neuer Versuch.
+    if (!(error.status < 500)) unsent.add(item);
     report(error);
-  });
+  }
 }
 
 /* ---------- Bedienung ---------- */
